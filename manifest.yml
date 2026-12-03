@@ -16,6 +16,16 @@ modules:
         function: resolver
       title: Wall
 
+  jira:issuePanel:
+    # Where a person brought over the wall acknowledges their duties.
+    - key: wall-acknowledge
+      resource: panel-ui
+      render: native
+      resolver:
+        function: panel-resolver
+      title: Wall
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
   scheduledTrigger:
     - key: wall-drift-scan
       function: drift-scan
@@ -40,6 +50,8 @@ modules:
   function:
     - key: resolver
       handler: index.handler
+    - key: panel-resolver
+      handler: index.panelHandler
     - key: drift-scan
       handler: index.driftScan
       timeoutSeconds: 900
@@ -52,6 +64,8 @@ modules:
 resources:
   - key: admin-ui
     path: src/frontend/admin.jsx
+  - key: panel-ui
+    path: src/frontend/panel.jsx
 
 permissions:
   scopes:

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
+  DatePicker,
   DynamicTable,
   EmptyState,
   ErrorMessage,
@@ -25,6 +26,7 @@ import ForgeReconciler, {
   Tabs,
   Text,
   Textfield,
+  UserPicker,
   useForm,
 } from '@forge/react';
 import { invoke } from '@forge/bridge';
@@ -214,6 +216,154 @@ function RaiseWall({ onRaised }) {
 
 // ---------------------------------------------------------------------------
 
+function BringOver({ view, onDone }) {
+  const [person, setPerson] = useState(null);
+  const [expiry, setExpiry] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const [done, setDone] = useState(null);
+  const { handleSubmit, register, getFieldId, formState } = useForm();
+  const roles = view.tiers.roles ?? [];
+
+  const setRole = async (option) => {
+    setError(null);
+    try {
+      await call('setCrossingRole', { wallId: view.wall.wallId, roleId: option.value });
+      onDone();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+
+  const submit = async (values) => {
+    if (!person) {
+      setError('Choose the person to bring over the wall.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await call('grantCrossing', { wallId: view.wall.wallId, accountId: person.id, reason: values.reason, fn: values.fn, expiresAt: expiry || undefined });
+      setDone(`${person.name} was added to role "${result.role.roleName}" and the crossing is recorded. They acknowledge in the Wall panel on any ${view.wall.projectKey} work item.`);
+      onDone();
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!roles.length) {
+    return (
+      <SectionMessage appearance="warning" title="Wall has no role to add people to">
+        <Text>No project role grants Browse projects in this project without also administering it. Grant Browse projects to a project role in the permission scheme, then Wall can bring people over through it.</Text>
+      </SectionMessage>
+    );
+  }
+  return (
+    <Form onSubmit={handleSubmit(submit)}>
+      <FormSection>
+        <Stack space="space.150">
+          <Text>Wall adds the person to the project role below as the app, and records the crossing with you as the approver. You cannot approve your own crossing.</Text>
+          <Stack space="space.050">
+            <Label labelFor="crossing-role">Role Wall adds people to</Label>
+            <Select inputId="crossing-role" options={roles.map((r) => ({ label: r.roleName, value: r.roleId }))} value={view.crossingRole ? { label: view.crossingRole.roleName, value: view.crossingRole.roleId } : null} onChange={setRole} />
+          </Stack>
+          <UserPicker label="Person" name="person" placeholder="Search for a person" onChange={(user) => setPerson(user)} />
+          <Stack space="space.050">
+            <Label labelFor={getFieldId('reason')}>Reason (as it should read on an insider list)</Label>
+            <Textfield {...register('reason', { required: true, minLength: 3 })} placeholder="For example: reviews the tax structure of the deal" />
+            {formState.errors.reason ? <ErrorMessage>Give a reason of at least three characters.</ErrorMessage> : null}
+          </Stack>
+          <Stack space="space.050">
+            <Label labelFor={getFieldId('fn')}>Function (optional)</Label>
+            <Textfield {...register('fn')} placeholder="For example: tax adviser" />
+          </Stack>
+          <Stack space="space.050">
+            <Label labelFor="crossing-expiry">Until (optional; Wall ends the crossing after this day)</Label>
+            <DatePicker id="crossing-expiry" value={expiry} onChange={(v) => setExpiry(v ?? '')} />
+          </Stack>
+          {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+          {done ? <SectionMessage appearance="success"><Text>{done}</Text></SectionMessage> : null}
+        </Stack>
+      </FormSection>
+      <FormFooter align="start">
+        <Button appearance="primary" type="submit" isDisabled={busy}>{busy ? 'Recording…' : 'Bring over the wall'}</Button>
+      </FormFooter>
+    </Form>
+  );
+}
+
+function RecordUnrecorded({ view, entry, me, onDone }) {
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const { handleSubmit, register, getFieldId } = useForm();
+  if (entry.accountId === me) return <Text>Another admin must record your own crossing.</Text>;
+  if (!open) {
+    return (
+      <Inline>
+        <Button onClick={() => setOpen(true)}>Record this crossing</Button>
+      </Inline>
+    );
+  }
+  const submit = async (values) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await call('recordCrossing', { wallId: view.wall.wallId, accountId: entry.accountId, reason: values.reason, fn: values.fn });
+      onDone();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  return (
+    <Form onSubmit={handleSubmit(submit)}>
+      <Stack space="space.100">
+        <Text>Recorded with you as the approver{entry.attribution?.found ? `, obtained ${fmt(entry.attribution.at)} as the audit log shows` : ', obtained now (no audit record was found)'}.</Text>
+        <Label labelFor={getFieldId('reason')}>Reason</Label>
+        <Textfield {...register('reason', { required: true, minLength: 3 })} />
+        <Label labelFor={getFieldId('fn')}>Function (optional)</Label>
+        <Textfield {...register('fn')} />
+        {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+        <Inline space="space.100">
+          <Button appearance="primary" type="submit" isDisabled={busy}>{busy ? 'Recording…' : 'Record'}</Button>
+          <Button appearance="subtle" onClick={() => setOpen(false)}>Cancel</Button>
+        </Inline>
+      </Stack>
+    </Form>
+  );
+}
+
+function EndCrossing({ view, crossing, onDone }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  if (crossing.status === 'ended') return null;
+  const end = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await call('endCrossing', { wallId: view.wall.wallId, crossingId: crossing.crossingId });
+      onDone();
+    } catch (e) {
+      setError(e.message);
+      setBusy(false);
+    }
+  };
+  if (!confirming) return <Button spacing="compact" onClick={() => setConfirming(true)}>End</Button>;
+  return (
+    <Stack space="space.050">
+      <Inline space="space.050">
+        <Button spacing="compact" appearance="danger" isDisabled={busy} onClick={end}>{crossing.route?.kind === 'role' ? 'Remove access and end' : 'End'}</Button>
+        <Button spacing="compact" appearance="subtle" onClick={() => setConfirming(false)}>Cancel</Button>
+      </Inline>
+      {error ? <Text>{error}</Text> : null}
+    </Stack>
+  );
+}
+
 function CanSee({ view }) {
   const byAccount = new Map(view.crossings.filter((c) => c.status !== 'ended').map((c) => [c.accountId, c]));
   const people = view.tiers.canSee.filter((p) => p.accountType !== 'app');
@@ -293,7 +443,7 @@ function CanChange({ view }) {
   );
 }
 
-function Drift({ view }) {
+function Drift({ view, me, reload }) {
   const d = view.drift;
   if (!d) return <Text>{view.tiers.reason}</Text>;
   return (
@@ -315,7 +465,10 @@ function Drift({ view }) {
       </SectionMessage>
       {d.unrecorded.map((u) => (
         <SectionMessage key={u.accountId} appearance="warning" title={`${u.displayName} can see the project without a recorded crossing`}>
-          <Text>{u.attribution.sentence}</Text>
+          <Stack space="space.100">
+            <Text>{u.attribution.sentence}</Text>
+            <RecordUnrecorded view={view} entry={u} me={me} onDone={reload} />
+          </Stack>
         </SectionMessage>
       ))}
       {d.overstay.map((o) => (
@@ -341,10 +494,10 @@ function Drift({ view }) {
   );
 }
 
-function Ledger({ view }) {
+function Ledger({ view, reload }) {
   const v = view.verification;
   const crossings = table(
-    ['Person', 'Through', 'Reason', 'Obtained', 'Acknowledged', 'Status'],
+    ['Person', 'Through', 'Reason', 'Obtained', 'Acknowledged', 'Status', ''],
     view.crossings.map((c) => {
       const [appearance, text] = STATUS[c.status] ?? ['default', c.status];
       return [
@@ -354,6 +507,7 @@ function Ledger({ view }) {
         <Text>{fmt(c.obtainedAt)}</Text>,
         <Text>{fmt(c.acknowledgedAt) || '-'}</Text>,
         <Lozenge appearance={appearance}>{text}</Lozenge>,
+        <EndCrossing view={view} crossing={c} onDone={reload} />,
       ];
     }),
   );
@@ -415,7 +569,7 @@ function DeleteWall({ wall, onDeleted }) {
   );
 }
 
-function WallPage({ wallId, onBack }) {
+function WallPage({ wallId, me, onBack }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -461,6 +615,7 @@ function WallPage({ wallId, onBack }) {
               <Tab>Who can change it</Tab>
               <Tab>Drift</Tab>
               <Tab>Ledger</Tab>
+              <Tab>Bring someone over</Tab>
             </TabList>
             <TabPanel>
               <Box padding="space.150"><CanSee view={view} /></Box>
@@ -469,10 +624,13 @@ function WallPage({ wallId, onBack }) {
               <Box padding="space.150"><CanChange view={view} /></Box>
             </TabPanel>
             <TabPanel>
-              <Box padding="space.150"><Drift view={view} /></Box>
+              <Box padding="space.150"><Drift view={view} me={me} reload={load} /></Box>
             </TabPanel>
             <TabPanel>
-              <Box padding="space.150"><Ledger view={view} /></Box>
+              <Box padding="space.150"><Ledger view={view} reload={load} /></Box>
+            </TabPanel>
+            <TabPanel>
+              <Box padding="space.150"><BringOver view={view} onDone={load} /></Box>
             </TabPanel>
           </Tabs>
           <DeleteWall wall={view.wall} onDeleted={onBack} />
@@ -485,6 +643,7 @@ function WallPage({ wallId, onBack }) {
 // ---------------------------------------------------------------------------
 
 const App = () => {
+  const [me, setMe] = useState(null);
   const [walls, setWalls] = useState(null);
   const [open, setOpen] = useState(null);
   const [raising, setRaising] = useState(false);
@@ -496,12 +655,16 @@ const App = () => {
       .catch((e) => setError(e.message));
   useEffect(() => {
     loadWalls();
+    call('whoAmI')
+      .then((r) => setMe(r.accountId))
+      .catch(() => setMe(null));
   }, []);
 
   if (open) {
     return (
       <WallPage
         wallId={open}
+        me={me}
         onBack={() => {
           setOpen(null);
           loadWalls();

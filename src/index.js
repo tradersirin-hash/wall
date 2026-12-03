@@ -94,6 +94,14 @@ resolver.define('candidateProjects', guarded(() => service.candidateProjects()))
 resolver.define('listWalls', guarded(() => service.listWalls()));
 resolver.define('raiseWall', guarded((p, by) => service.raiseWall({ projectKey: p.projectKey, subject: p.subject, codeName: p.codeName, identifiedAt: p.identifiedAt, by })));
 resolver.define('wallView', guarded((p, by) => service.wallView(p.wallId, { by })));
+resolver.define('setCrossingRole', guarded((p, by) => service.setCrossingRole(p.wallId, { roleId: p.roleId, by })));
+resolver.define('grantCrossing', guarded((p, by) =>
+  service.grantCrossing(p.wallId, { accountId: p.accountId, reason: p.reason, fn: p.fn, expiresAt: p.expiresAt, by }),
+));
+resolver.define('endCrossing', guarded((p, by) => service.endCrossing(p.wallId, { crossingId: p.crossingId, note: p.note, by })));
+resolver.define('recordCrossing', guarded((p, by) =>
+  service.recordCrossing(p.wallId, { accountId: p.accountId, reason: p.reason, fn: p.fn, expiresAt: p.expiresAt, by }),
+));
 resolver.define('deleteWall', guarded(async (p, by) => {
   const result = await service.deleteWall(p.wallId, { confirmKey: p.confirmKey, by });
   console.log(`Wall deleted: ${result.projectKey} (${result.recordsDeleted} records)`);
@@ -101,6 +109,23 @@ resolver.define('deleteWall', guarded(async (p, by) => {
 }));
 
 export const handler = resolver.getDefinitions();
+
+// The acknowledgement panel on work items. Anyone who can open a work item can load it,
+// so it only ever shows and changes the signed-in person's own crossing.
+const panel = new Resolver();
+const forSelf = (fn) => async ({ context }) => {
+  try {
+    await ensureSchema();
+    const projectId = context.extension?.project?.id;
+    if (!projectId || !context.accountId) return { data: { walled: false } };
+    return { data: await fn({ projectId: String(projectId), by: context.accountId }) };
+  } catch (error) {
+    return failure(error);
+  }
+};
+panel.define('panelState', forSelf((args) => service.panelState(args)));
+panel.define('acknowledge', forSelf((args) => service.acknowledge(args)));
+export const panelHandler = panel.getDefinitions();
 
 /** Scheduled trigger: check every wall and flag new unrecorded crossings. */
 export async function driftScan() {
