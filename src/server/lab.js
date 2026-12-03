@@ -8,7 +8,8 @@
 // and Administer projects to Administrators: the admin can run the project but cannot
 // see it, which sets up the live moment of adding themselves on the People screen.
 
-import { LAB, PERSONAS, appendRecord, bindLabIds, labScenario } from '../engine/index.js';
+import { LAB, PERSONAS, RecordType, appendRecord, bindLabIds, labScenario, statementHash } from '../engine/index.js';
+import { acknowledgementStatement } from './statement.js';
 import { path } from './jira.js';
 
 export const LAB_STATE = 'lab';
@@ -154,7 +155,8 @@ export function createLabService({ jira, adminJira, store, now }) {
 
     const records = [];
     for (const input of bindLabIds(scenario.ledgerInputs, { projectId: lab.projectId, roleId: lab.roleId })) {
-      const withKey = input.data.projectKey ? { ...input, data: { ...input.data, projectKey: lab.projectKey } } : input;
+      let withKey = input.data.projectKey ? { ...input, data: { ...input.data, projectKey: lab.projectKey } } : input;
+      if (input.type === RecordType.CROSSING_ACKNOWLEDGED) withKey = { ...input, data: { ...input.data, statementHash: statementHash(acknowledgementStatement(LAB.subject)) } };
       const record = appendRecord(records, withKey);
       await store.appendRecord(record);
       records.push(record);

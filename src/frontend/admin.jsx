@@ -427,12 +427,16 @@ function Engagement({ view }) {
       setBusy(false);
     }
   };
-  const rows = (data?.people ?? []).map((p) => [
-    <Text>{p.displayName}</Text>,
-    <Text>{p.assigned.length ? p.assigned.join(', ') : '-'}</Text>,
-    <Text>{p.reported.length ? p.reported.join(', ') : '-'}</Text>,
-    <Text>{p.teams.length ? p.teams.slice(0, 3).join(', ') + (p.teams.length > 3 ? ` +${p.teams.length - 3}` : '') : '-'}</Text>,
-  ]);
+  const rows = (data?.people ?? []).map((p) =>
+    p.visible
+      ? [
+          <Text>{p.displayName}</Text>,
+          <Text>{p.assigned.length ? p.assigned.join(', ') : '-'}</Text>,
+          <Text>{p.reported.length ? p.reported.join(', ') : '-'}</Text>,
+          <Text>{p.teams.length ? p.teams.slice(0, 3).join(', ') + (p.teams.length > 3 ? ` +${p.teams.length - 3}` : '') : '-'}</Text>,
+        ]
+      : [<Text>{p.displayName}</Text>, <Lozenge>Not visible in the graph</Lozenge>, <Text>-</Text>, <Text>-</Text>],
+  );
   const t = table(['Person', 'Assigned here', 'Reported here', 'Teams'], rows);
   return (
     <Stack space="space.150">
@@ -455,8 +459,14 @@ function Engagement({ view }) {
               {data.skipped ? ` ${data.skipped} more not read.` : ''}
             </Text>
           </Inline>
+          <Text>
+            {data.projectItems.length
+              ? `The graph has seen ${n(data.projectItems.length, 'work item')} in ${view.wall.projectKey}: ${data.projectItems.slice(0, 12).join(', ')}${data.projectItems.length > 12 ? '…' : ''}.`
+              : `The graph has not seen work items in ${view.wall.projectKey} yet.`}
+            {data.notVisible ? ` ${n(data.notVisible, 'account')} could not be read from the graph (sample accounts on demo sites often cannot).` : ''}
+          </Text>
           <DynamicTable head={t.head} rows={t.rows} />
-          {data.errors.length ? <Text>Some graph queries were refused: {data.errors.join(' ')}</Text> : null}
+          {data.errors.length ? <Text>The graph refused some queries: {data.errors.join(' | ')}</Text> : null}
         </Stack>
       ) : null}
     </Stack>
@@ -498,9 +508,9 @@ function Export({ view }) {
           ) : null}
           <Text>{n(data.rows, 'row')}. Ledger head {short(data.ledgerHead?.hash)} (record {data.ledgerHead?.seq}). Copy each block into a .csv file, for example {data.fileStem}.csv.</Text>
           <Heading as="h4" size="xsmall">Insider list</Heading>
-          <CodeBlock language="text" text={data.insiderCsv} />
+          <CodeBlock language="text" text={data.insiderCsv} shouldWrapLongLines />
           <Heading as="h4" size="xsmall">Evidence</Heading>
-          <CodeBlock language="text" text={data.evidenceCsv} />
+          <CodeBlock language="text" text={data.evidenceCsv} shouldWrapLongLines />
         </Stack>
       ) : null}
     </Stack>

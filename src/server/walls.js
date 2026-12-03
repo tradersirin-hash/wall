@@ -25,6 +25,7 @@ import {
 } from '../engine/index.js';
 import { readAuditChanges } from './audit.js';
 import { engagement } from './graph.js';
+import { acknowledgementStatement } from './statement.js';
 import { PERSONA_NAMES } from './lab.js';
 import { path } from './jira.js';
 import { compareWithJiraBrowse, scanProjects } from './scan.js';
@@ -41,17 +42,7 @@ export class WallError extends Error {
 const MINUTE = 60 * 1000;
 const ADMIN_CHECKS = 'admin-checks';
 
-/**
- * The statement a person acknowledges when they are brought over a wall (after MAR
- * Article 18(2)). Its SHA-256 goes into the ledger, so the exact words are provable.
- */
-export function acknowledgementStatement(subject) {
-  return (
-    `I acknowledge that I have been given access to inside information: ${subject}. ` +
-    'I understand the legal and regulatory duties this entails, including not dealing on it and not disclosing it ' +
-    'except as my work requires, and I am aware of the sanctions for insider dealing and unlawful disclosure of inside information.'
-  );
-}
+export { acknowledgementStatement };
 
 /** A date ("2027-01-31") or a time, as the end of that day in UTC when only a date is given. */
 function expiryTime(value) {
@@ -621,7 +612,7 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
           for (const crossing of ledgerState(records).crossings) {
             if (crossing.endedAt || crossingStatus(crossing, now()) !== 'expired' || crossing.route.kind !== 'role' || !crossing.route.roleId) continue;
             await removeFromRole(wall.projectKey, crossing.route.roleId, crossing.accountId);
-            await append(records, { type: RecordType.CROSSING_ENDED, by: app ?? 'wall', at: now(), data: { crossingId: crossing.crossingId, cause: 'expired', endedAt: crossing.expiresAt } });
+            await append(records, { type: RecordType.CROSSING_ENDED, by: app ?? 'wall', at: now(), data: { crossingId: crossing.crossingId, cause: 'expired', note: `Planned end ${crossing.expiresAt}; access removed by Wall's hourly check.` } });
             expired += 1;
           }
           const { snapshot, tiers } = await scan(wall.projectKey, null);

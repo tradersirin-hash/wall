@@ -74,12 +74,14 @@ test('the hourly check ends expired crossings granted through the role', async (
   const { service, store, time, walledActors } = await setup();
   await service.grantCrossing('10400', { accountId: 'u-kim', reason: 'Short engagement.', expiresAt: '2026-12-05T12:00:00Z', by: 'u-eli' });
   time.advance(2 * DAY);
+  const checkedAt = time.now();
   const [result] = await service.checkWalls();
   assert.equal(result.expired, 1);
   assert.ok(!walledActors().includes('u-kim'));
   const ended = (await store.readLedger('10400')).find((r) => r.type === RecordType.CROSSING_ENDED);
   assert.equal(ended.data.cause, 'expired');
-  assert.equal(ended.data.endedAt, '2026-12-05T12:00:00.000Z');
+  assert.equal(ended.data.endedAt, checkedAt, 'access ceased when Wall removed it, not at the planned end');
+  assert.match(ended.data.note, /Planned end 2026-12-05T12:00:00.000Z/);
   assert.equal(ended.by, 'u-wall');
 });
 

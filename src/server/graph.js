@@ -32,6 +32,14 @@ const QUERIES = {
   }
 }`,
   },
+  spaceItems: {
+    field: 'jiraSpaceWorkItems',
+    query: `query wall_spaceItems($spaceAri: ID!) {
+  jiraSpaceWorkItems(spaceAri: $spaceAri, first: ${PAGE}) {
+    edges { node { __typename ... on JiraWorkItem { id key } } }
+  }
+}`,
+  },
   spaceTeams: {
     field: 'atlassianTeamsBySpace',
     query: `query wall_spaceTeams($spaceAri: ID!) {
@@ -46,10 +54,10 @@ async function run(request, name, variables) {
   const spec = QUERIES[name];
   try {
     const body = await request(spec.query, variables, spec.query.match(/query (\w+)/)[1]);
-    if (body?.errors?.length) return { nodes: [], error: body.errors.map((e) => e.message).join('; ').slice(0, 200) };
+    if (body?.errors?.length) return { nodes: [], error: body.errors.map((e) => e.message).join('; ') };
     return { nodes: (body?.data?.[spec.field]?.edges ?? []).map((e) => e.node), error: null };
   } catch (error) {
-    return { nodes: [], error: error.message?.slice(0, 200) ?? 'request failed' };
+    return { nodes: [], error: error.message ?? 'request failed' };
   }
 }
 
@@ -68,26 +76,32 @@ export async function engagement({ request, cloudId, projectId, projectKey, peop
       chosen.slice(i, i + 4).map(async (person) => {
         const userId = `ari:cloud:identity::user/${person.accountId}`;
         const [assigned, reported, teams] = await Promise.all([run(request, 'assigned', { userId }), run(request, 'reported', { userId }), run(request, 'teams', { userId })]);
+        const errors = [assigned.error, reported.error, teams.error].filter(Boolean);
         return {
           accountId: person.accountId,
           displayName: person.displayName ?? person.accountId,
           assigned: inProject(assigned.nodes),
           reported: inProject(reported.nodes),
           teams: teams.nodes.map((t) => t.displayName).filter(Boolean),
-          errors: [assigned.error, reported.error, teams.error].filter(Boolean),
+          // Some accounts (for example sample users on demo sites) are refused by the graph.
+          visible: errors.length < 3,
+          errors,
         };
       }),
     );
     rows.push(...batch);
   }
-  const spaceTeams = await run(request, 'spaceTeams', { spaceAri: `ari:cloud:jira:${cloudId}:project/${projectId}` });
+  const spaceAri = `ari:cloud:jira:${cloudId}:project/${projectId}`;
+  const [spaceTeams, spaceItems] = await Promise.all([run(request, 'spaceTeams', { spaceAri }), run(request, 'spaceItems', { spaceAri })]);
   return {
     evidence: 'observed',
     projectTeams: spaceTeams.nodes.map((t) => t.displayName).filter(Boolean),
+    projectItems: spaceItems.nodes.map((n) => n.key).filter(Boolean),
     people: rows,
     checked: rows.length,
     skipped: Math.max(people.length - chosen.length, 0),
     active: rows.filter((r) => r.assigned.length || r.reported.length).length,
-    errors: [...new Set([spaceTeams.error, ...rows.flatMap((r) => r.errors)].filter(Boolean))],
+    notVisible: rows.filter((r) => !r.visible).length,
+    errors: [...new Set([spaceTeams.error, spaceItems.error, ...rows.flatMap((r) => r.errors)].filter(Boolean))],
   };
 }

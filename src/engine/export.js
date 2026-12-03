@@ -74,6 +74,11 @@ export function csvCell(value) {
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 
+/** "1 row", "3 rows". */
+function count(n, one, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 function csv(rows, { bom = true } = {}) {
   const body = rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
   return `${bom ? '﻿' : ''}${body}\r\n`;
@@ -123,16 +128,16 @@ export function insiderList({ records, details = {}, at, transmittedOn, drift, a
 
   const warnings = [];
   const missingNames = crossings.filter((c) => !details[c.accountId]?.firstName || !details[c.accountId]?.surname).length;
-  if (missingNames) warnings.push({ code: 'names-missing', count: missingNames, message: `${missingNames} row(s) have no first name or surname yet; fill them in before sending.` });
+  if (missingNames) warnings.push({ code: 'names-missing', count: missingNames, message: `${count(missingNames, 'row')} ${missingNames === 1 ? 'has' : 'have'} no first name or surname yet; fill them in before sending.` });
   const expired = crossings.filter((c) => crossingStatus(c, now) === 'expired').length;
-  if (expired) warnings.push({ code: 'expired-not-ended', count: expired, message: `${expired} crossing(s) have expired but access was not recorded as ended.` });
+  if (expired) warnings.push({ code: 'expired-not-ended', count: expired, message: `${count(expired, 'crossing')} ${expired === 1 ? 'has' : 'have'} expired but access was not recorded as ended.` });
   const unack = crossings.filter((c) => !c.endedAt && !c.acknowledgedAt).length;
-  if (unack) warnings.push({ code: 'unacknowledged', count: unack, message: `${unack} insider(s) have not acknowledged their duties yet.` });
+  if (unack) warnings.push({ code: 'unacknowledged', count: unack, message: `${count(unack, 'insider')} ${unack === 1 ? 'has' : 'have'} not acknowledged their duties yet.` });
   if (drift?.summary?.unrecorded) {
     warnings.push({
       code: 'unrecorded-access',
       count: drift.summary.unrecorded,
-      message: `${drift.summary.unrecorded} person(s) can see the project without a recorded crossing and are not on this list.`,
+      message: `${count(drift.summary.unrecorded, 'person', 'people')} can see the project without a recorded crossing and ${drift.summary.unrecorded === 1 ? 'is' : 'are'} not on this list.`,
     });
   }
   if (drift?.summary?.openings) {
@@ -220,7 +225,10 @@ export function evidenceCsv({ records, at, names = {}, details, drift, anchor },
     ]);
   });
   for (const u of drift?.unrecorded ?? []) {
-    lines.push(['', '', u.accountId, u.displayName ?? name(u.accountId), u.routes.map(describeRoute).join('; '), 'NOT RECORDED: can see the project without a crossing', u.attribution?.actorAccountId ?? '', name(u.attribution?.actorAccountId), '', u.attribution?.at ?? '', '', '', '', '', '', 'no', '', '', '']);
+    const how = u.attribution?.found
+      ? `; access given ${u.attribution.at ?? ''} by ${u.attribution.actorAccountId ? name(u.attribution.actorAccountId) || u.attribution.actorAccountId : 'someone outside Jira'}`
+      : '; no audit record found';
+    lines.push(['', '', u.accountId, u.displayName ?? name(u.accountId), u.routes.map(describeRoute).join('; '), `NOT RECORDED: can see the project without a crossing${how}`, '', '', '', u.attribution?.at ?? '', '', '', '', '', '', 'no', '', '', '']);
   }
   lines.push([]);
   lines.push(['Ledger head seq', list.ledgerHead.seq]);
