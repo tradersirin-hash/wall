@@ -62,6 +62,30 @@ export function createLabService({ jira, adminJira, store, now }) {
     throw new LabError('no-key', 'The project keys WALLAB to WALLAB5 are all taken.');
   }
 
+  /**
+   * Up to three people to play the current insiders: real accounts, not bots, and not
+   * Jira admins (an insider who can also change the wall muddles the story). Falls back
+   * to any real account when the site has too few.
+   */
+  async function insiders(users, by) {
+    const humans = users.filter((u) => u.accountType === 'atlassian' && u.active !== false && u.accountId !== by && !/\bbot\b|-bot$|bot$/i.test(u.displayName ?? ''));
+    const chosen = [];
+    for (const user of humans.slice(0, 15)) {
+      if (chosen.length === 3) break;
+      try {
+        const answer = await jira.post('/rest/api/3/permissions/check', { accountId: user.accountId, globalPermissions: ['ADMINISTER'] });
+        if (!(answer?.globalPermissions ?? []).includes('ADMINISTER')) chosen.push(user);
+      } catch {
+        // An account that cannot be checked is skipped.
+      }
+    }
+    for (const user of humans) {
+      if (chosen.length === 3) break;
+      if (!chosen.includes(user)) chosen.push(user);
+    }
+    return chosen;
+  }
+
   async function build(lab, save, by) {
     const roles = (await adminJira.get('/rest/api/3/role')) ?? [];
     const byName = (name) => roles.find((r) => r.name === name);
@@ -108,7 +132,7 @@ export function createLabService({ jira, adminJira, store, now }) {
 
     // Real people on the site play the current insiders; personas fill the history.
     const users = await adminJira.get(path`/rest/api/3/users/search?maxResults=${100}`).catch(() => []);
-    const people = (users ?? []).filter((u) => u.accountType === 'atlassian' && u.active !== false && u.accountId !== by);
+    const people = await insiders(users ?? [], by);
     const scenario = labScenario({ now: now(), adminAccountId: by, people });
     for (const accountId of scenario.role.members) {
       try {

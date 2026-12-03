@@ -321,7 +321,7 @@ function RecordUnrecorded({ view, entry, me, onDone }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const { handleSubmit, register, getFieldId } = useForm();
-  if (entry.accountId === me) return <Text>Your own crossing must be recorded by another admin.</Text>;
+  if (entry.accountId === me) return <Text>This is your own access, so another admin has to record it.</Text>;
   if (!open) {
     return (
       <Inline>
@@ -487,7 +487,11 @@ function Drift({ view, me, reload }) {
           <Text>Unrecorded crossings are found but not attributed. Jira answered: {view.audit.error.message}</Text>
         </SectionMessage>
       ) : (
-        <Text>Attribution read {n(view.audit.read, 'audit record')} since the wall was raised.</Text>
+        <Text>
+          {view.audit.read >= 1000
+            ? 'Attribution read the latest 1,000 audit records (the most Jira returns in one read); older changes are not attributed.'
+            : `Attribution read ${n(view.audit.read, 'audit record')} since the wall was raised.`}
+        </Text>
       )}
     </Stack>
   );
@@ -686,10 +690,10 @@ function LabCard({ onOpen, onChanged }) {
     setMessage(null);
     try {
       const result = await call('createLab');
-      setMessage(result.warnings?.length ? { kind: 'warning', text: `Created, with notes: ${result.warnings.join(' ')}` } : null);
       await load();
       onChanged();
-      onOpen(result.wallId);
+      if (result.warnings?.length) setMessage({ kind: 'warning', text: `Created, with notes: ${result.warnings.join(' ')}` });
+      else onOpen(result.wallId);
     } catch (e) {
       setMessage({ kind: 'error', text: e.message });
       await load();

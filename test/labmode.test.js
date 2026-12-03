@@ -33,7 +33,7 @@ test('the Lab creates a sealed project, real insiders through its role and a ver
   const result = await lab.create({ by: 'u-eli' });
   assert.deepEqual({ ...result, warnings: result.warnings.length }, { wallId: '20001', projectKey: 'WALLAB', people: 3, personas: 1, records: result.records, warnings: 0 });
   const actors = routes['GET /rest/api/3/project/WALLAB/role/10500?excludeInactiveUsers=false'].actors.map((a) => a.actorUser.accountId);
-  assert.deepEqual(actors, ['u-ada', 'u-bea', 'u-fay'], 'the admin and app accounts are not used as insiders');
+  assert.deepEqual(actors, ['u-bea', 'u-fay', 'u-ada'], 'non-admins first; the caller and app accounts are never used; an admin only to fill up');
   assert.equal(fake.calls.filter((c) => c === 'POST /rest/api/3/issue').length, 4);
   const records = await store.readLedger('20001');
   assert.equal(verifyChain(records).ok, true);

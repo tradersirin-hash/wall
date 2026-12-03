@@ -193,7 +193,7 @@ export function wallTiers(snapshot, projectKey) {
   openings.sort((a, b) => a.principal.localeCompare(b.principal));
   conditional.sort((a, b) => a.principal.localeCompare(b.principal));
 
-  const selfAdmit = canChange.filter((p) => p.accountId && !p.canSee).map((p) => p.accountId);
+  const selfAdmit = canChange.filter((p) => p.accountId && !p.canSee && p.accountType !== 'app').map((p) => p.accountId);
   const sharedScheme = projectsUsingScheme(snapshot, scheme.id)
     .filter((p) => p.key !== project.key)
     .map((p) => p.key)
