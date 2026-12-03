@@ -596,6 +596,7 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
       }
       const records = (await store.readLedger(wall.wallId)).length;
       await store.deleteWall(wall.wallId);
+      await store.setSettings(REQUESTS(wall.wallId), {});
       return { wallId: wall.wallId, projectKey: wall.projectKey, recordsDeleted: records };
     },
 

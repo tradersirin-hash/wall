@@ -111,3 +111,10 @@ test('engagement is read for the people who can see the project', async () => {
   assert.equal(result.checked, 6, 'the six people inside; apps are left out');
   assert.ok(asked.includes('wall_spaceTeams:ari:cloud:jira:cloud-1:project/10400'));
 });
+
+test('deleting a wall also drops its pending requests', async () => {
+  const { service } = await setup();
+  await service.requestCrossing('FALCON', { person: 'Kim', reason: 'Needs the model.', by: 'u-bea' });
+  await service.deleteWall('10400', { confirmKey: 'FALCON', by: 'u-eli' });
+  assert.deepEqual(await service.listRequests('10400'), []);
+});
