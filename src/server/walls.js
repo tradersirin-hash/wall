@@ -217,6 +217,9 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
         ? driftReport({ tiers, records, at, changes: audit.changes, snapshot: audit.snapshot, ignoreAccountIds: app ? [app] : [] })
         : null;
       const state = ledgerState(records);
+      if (tiers.analysable) {
+        await store.saveScan({ wallId: wall.wallId, takenAt: snapshot.takenAt, scanHash: snapshotHash(snapshot), wallHash: wallStateHash(tiers), summary: { counts: tiers.counts, drift: drift.summary } }).catch(() => {});
+      }
       const certificate = tiers.analysable
         ? buildCertificate({ snapshot, tiers, ledgerHead: verification.head, drift, issuedAt: at, issuedBy: by ?? null })
         : null;

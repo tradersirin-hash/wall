@@ -11,9 +11,22 @@ export function path(strings, ...values) {
   return strings.reduce((out, s, i) => out + s + (i < values.length ? encodeURIComponent(String(values[i])) : ''), '');
 }
 
+/** Jira's own explanation from an error body: errorMessages and field errors, shortened. */
+export function jiraDetail(body) {
+  try {
+    const parsed = typeof body === 'string' ? JSON.parse(body) : body;
+    const parts = [...(parsed?.errorMessages ?? []), ...Object.entries(parsed?.errors ?? {}).map(([k, v]) => `${k}: ${v}`)];
+    return parts.join('; ').slice(0, 300);
+  } catch {
+    return String(body ?? '').slice(0, 200);
+  }
+}
+
 export class JiraError extends Error {
   constructor(status, requestPath, body) {
-    super(`Jira answered ${status} for ${requestPath}`);
+    const detail = jiraDetail(body);
+    super(`Jira answered ${status} for ${requestPath.split('?')[0]}${detail ? `: ${detail}` : ''}`);
+    this.detail = detail;
     this.name = 'JiraError';
     this.status = status;
     this.path = requestPath;

@@ -686,12 +686,12 @@ function LabCard({ onOpen, onChanged }) {
     setMessage(null);
     try {
       const result = await call('createLab');
-      setMessage(result.warnings?.length ? `Created, with notes: ${result.warnings.join(' ')}` : null);
+      setMessage(result.warnings?.length ? { kind: 'warning', text: `Created, with notes: ${result.warnings.join(' ')}` } : null);
       await load();
       onChanged();
       onOpen(result.wallId);
     } catch (e) {
-      setMessage(e.message);
+      setMessage({ kind: 'error', text: e.message });
       await load();
     } finally {
       setBusy(null);
@@ -702,18 +702,40 @@ function LabCard({ onOpen, onChanged }) {
     setMessage(null);
     try {
       const result = await call('removeLab');
-      setMessage(result.failed.length ? `Removed ${result.removed.join(', ')}; could not remove ${result.failed.join(', ')}.` : 'The Lab and everything it created are removed.');
+      setMessage(
+        result.failed.length
+          ? { kind: 'error', text: `Removed ${result.removed.join(', ')}; could not remove ${result.failed.join(', ')}.` }
+          : { kind: 'success', text: 'The Lab and everything it created are removed.' },
+      );
       setConfirm(false);
       await load();
       onChanged();
     } catch (e) {
-      setMessage(e.message);
+      setMessage({ kind: 'error', text: e.message });
     } finally {
       setBusy(null);
     }
   };
 
   if (lab === undefined) return null;
+  const note = message ? (
+    <SectionMessage appearance={message.kind}>
+      <Text>{message.text}</Text>
+    </SectionMessage>
+  ) : null;
+  if (lab?.partial) {
+    return (
+      <SectionMessage appearance="warning" title="An earlier Lab attempt stopped halfway">
+        <Stack space="space.100">
+          <Text>It left a project role or a permission scheme behind. Remove them, then create the Lab again.</Text>
+          {note}
+          <Inline>
+            <Button appearance="primary" isDisabled={busy === 'remove'} onClick={remove}>{busy === 'remove' ? 'Removing…' : 'Remove what was left'}</Button>
+          </Inline>
+        </Stack>
+      </SectionMessage>
+    );
+  }
   return (
     <SectionMessage appearance="discovery" title={lab ? `The Lab is set up: ${lab.projectKey}` : 'Try Wall on sample data'}>
       <Stack space="space.100">
@@ -726,7 +748,7 @@ function LabCard({ onOpen, onChanged }) {
             The Lab creates "Project Falcon (Wall Lab)": a company-managed project with its own permission scheme and role, a few sample work items, and a wall with three weeks of sample history (people on this site play the current insiders; named personas fill the past). You can administer it but not see it, so you can test the moment an admin lets themselves in. One click removes everything it created.
           </Text>
         )}
-        {message ? <Text>{message}</Text> : null}
+        {note}
         <Inline space="space.100">
           {lab ? (
             <>

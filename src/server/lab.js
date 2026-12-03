@@ -62,102 +62,120 @@ export function createLabService({ jira, adminJira, store, now }) {
     throw new LabError('no-key', 'The project keys WALLAB to WALLAB5 are all taken.');
   }
 
+  async function build(lab, save, by) {
+    const roles = (await adminJira.get('/rest/api/3/role')) ?? [];
+    const byName = (name) => roles.find((r) => r.name === name);
+    let labRole = byName(LAB.roleName);
+    // A role left by an earlier Lab (it carries the Lab's description) is reused and removed with the Lab.
+    lab.roleCreated = !labRole || String(labRole.description ?? '').includes(LAB.marker);
+    if (!labRole) labRole = await adminJira.post('/rest/api/3/role', { name: LAB.roleName, description: `Created by ${LAB.marker}; removed by Lab teardown.` });
+    lab.roleId = String(labRole.id);
+    await save();
+
+    const scheme = await adminJira.post('/rest/api/3/permissionscheme', { name: `${LAB.projectName} scheme`, description: `Created by ${LAB.marker}; removed by Lab teardown.` });
+    lab.schemeId = String(scheme.id);
+    await save();
+    const warnings = [];
+    const admins = byName('Administrators');
+    const addons = byName('atlassian-addons-project-access');
+    const grant = async (role, permission) => {
+      try {
+        await adminJira.post(path`/rest/api/3/permissionscheme/${lab.schemeId}/permission`, { holder: { type: 'projectRole', parameter: String(role.id) }, permission });
+      } catch (error) {
+        if (permission === 'BROWSE_PROJECTS' && role === labRole) throw error;
+        warnings.push(`Grant ${permission} to ${role.name} was refused (${error.detail || error.status}).`);
+      }
+    };
+    for (const permission of WORK_PERMISSIONS) {
+      await grant(labRole, permission);
+      if (addons) await grant(addons, permission);
+    }
+    if (admins) await grant(admins, 'ADMINISTER_PROJECTS');
+
+    const key = await freeKey();
+    const plan = labScenario({ now: now(), adminAccountId: by, people: [] });
+    const project = await adminJira.post('/rest/api/3/project', {
+      key,
+      name: LAB.projectName,
+      projectTypeKey: 'software',
+      projectTemplateKey: TEMPLATE,
+      leadAccountId: by,
+      description: plan.project.description,
+      permissionScheme: Number(lab.schemeId),
+    });
+    Object.assign(lab, { projectId: String(project.id), projectKey: project.key ?? key });
+    await save();
+
+    // Real people on the site play the current insiders; personas fill the history.
+    const users = await adminJira.get(path`/rest/api/3/users/search?maxResults=${100}`).catch(() => []);
+    const people = (users ?? []).filter((u) => u.accountType === 'atlassian' && u.active !== false && u.accountId !== by);
+    const scenario = labScenario({ now: now(), adminAccountId: by, people });
+    for (const accountId of scenario.role.members) {
+      try {
+        await jira.post(path`/rest/api/3/project/${lab.projectKey}/role/${lab.roleId}`, { user: [accountId] });
+      } catch (error) {
+        warnings.push(`Could not add ${accountId} to the Lab role (${error.detail || error.status}).`);
+      }
+    }
+    for (const [i, summary] of SAMPLE_ITEMS.entries()) {
+      const assignee = scenario.role.members[i % Math.max(scenario.role.members.length, 1)];
+      try {
+        await jira.post('/rest/api/3/issue', {
+          fields: { project: { id: lab.projectId }, summary, issuetype: { name: 'Task' }, ...(assignee ? { assignee: { accountId: assignee } } : {}) },
+        });
+      } catch (error) {
+        warnings.push(`Could not create the sample work item "${summary}" (${error.detail || error.status}).`);
+      }
+    }
+
+    const records = [];
+    for (const input of bindLabIds(scenario.ledgerInputs, { projectId: lab.projectId, roleId: lab.roleId })) {
+      const withKey = input.data.projectKey ? { ...input, data: { ...input.data, projectKey: lab.projectKey } } : input;
+      const record = appendRecord(records, withKey);
+      await store.appendRecord(record);
+      records.push(record);
+    }
+    await store.insertWall({
+      wallId: lab.projectId,
+      projectKey: lab.projectKey,
+      subject: LAB.subject,
+      codeName: LAB.codeName,
+      status: 'raised',
+      raisedAt: records[0].at,
+      updatedAt: now(),
+    });
+    await store.setSettings(lab.projectId, { crossingRoleId: lab.roleId });
+    return { wallId: lab.projectId, projectKey: lab.projectKey, people: scenario.role.members.length, personas: scenario.personas.length, records: records.length, warnings };
+  }
+
   return {
+    /** The Lab, also when an earlier attempt stopped halfway (partial: no project yet). */
     async state() {
       const lab = await store.getSettings(LAB_STATE);
-      return lab.projectId ? lab : null;
+      if (!lab.roleId && !lab.schemeId && !lab.projectId) return null;
+      return { ...lab, partial: !lab.projectId };
     },
 
     async create({ by }) {
       if (!by) throw new LabError('no-user', 'The Lab is created by a signed-in admin.');
-      if ((await store.getSettings(LAB_STATE)).projectId) throw new LabError('lab-exists', 'The Lab already exists. Remove it first.');
-
-      const roles = (await adminJira.get('/rest/api/3/role')) ?? [];
-      const byName = (name) => roles.find((r) => r.name === name);
-      let labRole = byName(LAB.roleName);
-      const roleCreated = !labRole;
-      if (!labRole) labRole = await adminJira.post('/rest/api/3/role', { name: LAB.roleName, description: `Created by ${LAB.marker}; removed by Lab teardown.` });
-      const admins = byName('Administrators');
-      const addons = byName('atlassian-addons-project-access');
-      const holder = (role) => ({ type: 'projectRole', parameter: String(role.id), value: String(role.id) });
-      const permissions = [];
-      for (const permission of WORK_PERMISSIONS) {
-        permissions.push({ holder: holder(labRole), permission });
-        if (addons) permissions.push({ holder: holder(addons), permission });
+      if ((await store.getSettings(LAB_STATE)).roleId) throw new LabError('lab-exists', 'The Lab, or part of an earlier attempt, already exists. Remove it first.');
+      const lab = { createdAt: now(), createdBy: by };
+      const save = () => store.setSettings(LAB_STATE, lab);
+      try {
+        return await build(lab, save, by);
+      } catch (error) {
+        // Undo what this attempt created, so a failed Lab leaves nothing behind.
+        const undo = await this.teardown({ by }).catch(() => ({ failed: ['clean-up'] }));
+        const left = undo.failed?.length ? ` Some pieces could not be removed (${undo.failed.join(', ')}); use "Remove the Lab".` : ' Nothing was left behind.';
+        throw new LabError(error.code ?? 'lab-failed', `The Lab could not be created: ${error.message}.${left}`);
       }
-      if (admins) permissions.push({ holder: holder(admins), permission: 'ADMINISTER_PROJECTS' });
-
-      const lab = { roleId: String(labRole.id), roleCreated, createdAt: now(), createdBy: by };
-      const scheme = await adminJira.post('/rest/api/3/permissionscheme', {
-        name: `${LAB.projectName} scheme`,
-        description: `Created by ${LAB.marker}; removed by Lab teardown.`,
-        permissions,
-      });
-      lab.schemeId = String(scheme.id);
-      await store.setSettings(LAB_STATE, lab);
-
-      const key = await freeKey();
-      const plan = labScenario({ now: now(), adminAccountId: by, people: [] });
-      const project = await adminJira.post('/rest/api/3/project', {
-        key,
-        name: LAB.projectName,
-        projectTypeKey: 'software',
-        projectTemplateKey: TEMPLATE,
-        leadAccountId: by,
-        description: plan.project.description,
-        permissionScheme: Number(scheme.id),
-      });
-      Object.assign(lab, { projectId: String(project.id), projectKey: project.key ?? key });
-      await store.setSettings(LAB_STATE, lab);
-
-      // Real people on the site play the current insiders; personas fill the history.
-      const users = await adminJira.get(path`/rest/api/3/users/search?maxResults=${100}`).catch(() => []);
-      const people = (users ?? []).filter((u) => u.accountType === 'atlassian' && u.active !== false && u.accountId !== by);
-      const scenario = labScenario({ now: now(), adminAccountId: by, people });
-      const warnings = [];
-      for (const accountId of scenario.role.members) {
-        try {
-          await jira.post(path`/rest/api/3/project/${lab.projectKey}/role/${lab.roleId}`, { user: [accountId] });
-        } catch (error) {
-          warnings.push(`Could not add ${accountId} to the Lab role (${error.status ?? 'error'}).`);
-        }
-      }
-      for (const [i, summary] of SAMPLE_ITEMS.entries()) {
-        const assignee = scenario.role.members[i % Math.max(scenario.role.members.length, 1)];
-        try {
-          await jira.post('/rest/api/3/issue', {
-            fields: { project: { id: lab.projectId }, summary, issuetype: { name: 'Task' }, ...(assignee ? { assignee: { accountId: assignee } } : {}) },
-          });
-        } catch (error) {
-          warnings.push(`Could not create the sample work item "${summary}" (${error.status ?? 'error'}).`);
-        }
-      }
-
-      const records = [];
-      for (const input of bindLabIds(scenario.ledgerInputs, { projectId: lab.projectId, roleId: lab.roleId })) {
-        const withKey = input.data.projectKey ? { ...input, data: { ...input.data, projectKey: lab.projectKey } } : input;
-        const record = appendRecord(records, withKey);
-        await store.appendRecord(record);
-        records.push(record);
-      }
-      await store.insertWall({
-        wallId: lab.projectId,
-        projectKey: lab.projectKey,
-        subject: LAB.subject,
-        codeName: LAB.codeName,
-        status: 'raised',
-        raisedAt: records[0].at,
-        updatedAt: now(),
-      });
-      await store.setSettings(lab.projectId, { crossingRoleId: lab.roleId });
-      return { wallId: lab.projectId, projectKey: lab.projectKey, people: scenario.role.members.length, personas: scenario.personas.length, records: records.length, warnings };
     },
 
     /** Remove everything the Lab created, step by step, reporting what could not be removed. */
     async teardown({ by }) {
       if (!by) throw new LabError('no-user', 'The Lab is removed by a signed-in admin.');
       const lab = await store.getSettings(LAB_STATE);
-      if (!lab.schemeId && !lab.projectId) throw new LabError('no-lab', 'There is no Lab to remove.');
+      if (!lab.roleId && !lab.schemeId && !lab.projectId) throw new LabError('no-lab', 'There is no Lab to remove.');
       const removed = [];
       const failed = [];
       const step = async (what, fn) => {

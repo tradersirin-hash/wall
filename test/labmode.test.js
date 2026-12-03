@@ -7,11 +7,12 @@ import { createMemoryStore } from '../src/server/store.js';
 import { createWallService } from '../src/server/walls.js';
 import { USERS, fakeJira } from './fixtures/rest.js';
 
-function site() {
+function site(failures = {}) {
   const routes = {
     'GET /rest/api/3/role': [{ id: 10002, name: 'Administrators' }, { id: 10003, name: 'atlassian-addons-project-access' }],
     'POST /rest/api/3/role': { id: 10500, name: LAB.roleName },
     'POST /rest/api/3/permissionscheme': { id: 11000, name: 'Lab scheme' },
+    'POST /rest/api/3/permissionscheme/11000/permission': { id: 1 },
     'POST /rest/api/3/project': { id: 20001, key: 'WALLAB' },
     'GET /rest/api/3/users/search?maxResults=100': [USERS['u-eli'], USERS['u-ada'], USERS['u-bea'], USERS['u-fay'], USERS['u-wall']],
     'GET /rest/api/3/project/WALLAB/role/10500?excludeInactiveUsers=false': { id: 10500, name: LAB.roleName, actors: [] },
@@ -20,7 +21,7 @@ function site() {
     'DELETE /rest/api/3/permissionscheme/11000': null,
     'DELETE /rest/api/3/role/10500': null,
   };
-  const fake = fakeJira({ routes });
+  const fake = fakeJira({ routes, failures });
   const jira = createJira(fake.request);
   const store = createMemoryStore();
   const now = () => '2026-12-05T10:00:00.000Z';
@@ -50,17 +51,32 @@ test('the scheme lets only the Lab role (and apps) see the project; Administrato
   const spy = createLabService({
     jira: createJira(original),
     adminJira: createJira(async (p, init) => {
-      if (p === '/rest/api/3/permissionscheme' && init?.method === 'POST') captured.push(JSON.parse(init.body));
+      if (p === '/rest/api/3/permissionscheme/11000/permission' && init?.method === 'POST') captured.push(JSON.parse(init.body));
       return original(p, init);
     }),
     store: createMemoryStore(),
     now: () => '2026-12-05T10:00:00.000Z',
   });
   await spy.create({ by: 'u-eli' });
-  const grants = captured[0].permissions;
-  const browse = grants.filter((g) => g.permission === 'BROWSE_PROJECTS').map((g) => g.holder.parameter).sort();
+  const browse = captured.filter((g) => g.permission === 'BROWSE_PROJECTS').map((g) => g.holder.parameter).sort();
   assert.deepEqual(browse, ['10003', '10500']);
-  assert.deepEqual(grants.filter((g) => g.permission === 'ADMINISTER_PROJECTS').map((g) => g.holder.parameter), ['10002']);
+  assert.deepEqual(captured.filter((g) => g.permission === 'ADMINISTER_PROJECTS').map((g) => g.holder.parameter), ['10002']);
+  assert.deepEqual(captured[0].holder, { type: 'projectRole', parameter: '10500' });
+});
+
+test("a failed Lab is rolled back and gives Jira's reason", async () => {
+  const { lab, fake, store } = site({ 'POST /rest/api/3/project': 400 });
+  await assert.rejects(lab.create({ by: 'u-eli' }), (e) => e instanceof LabError && /could not be created: Jira answered 400 for \/rest\/api\/3\/project: forced failure/.test(e.message) && /Nothing was left behind/.test(e.message));
+  assert.ok(fake.calls.includes('DELETE /rest/api/3/permissionscheme/11000'));
+  assert.ok(fake.calls.includes('DELETE /rest/api/3/role/10500'));
+  assert.equal(await lab.state(), null);
+  assert.deepEqual(await store.listWalls(), []);
+});
+
+test('a refused optional grant is a warning, not a failure', async () => {
+  const { lab } = site({});
+  const result = await lab.create({ by: 'u-eli' });
+  assert.deepEqual(result.warnings, []);
 });
 
 test('teardown removes the wall, the project, the scheme and the role it created', async () => {
