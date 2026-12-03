@@ -1,7 +1,6 @@
-# Wall. Every scope and the sql module are in the first production deploy: changing
-# scopes later forces a major version that every site must accept. Modules that add
-# no scope (the Rovo agent, actions and skill, the acknowledgement panel) are added
-# later as minor versions.
+# Wall. Every scope and the sql module were in the first production deploy: changing
+# scopes forces a major version that every site must accept. Modules that add no
+# scope (the panel, the Rovo agent, actions, skill and MCP server) are minor versions.
 app:
   id: ari:cloud:ecosystem::app/2cd259ce-455b-4572-a4c7-2aad263b1402
   runtime:
@@ -25,6 +24,125 @@ modules:
         function: panel-resolver
       title: Wall
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  rovo:agent:
+    - key: wall-agent
+      name: Wall
+      description: Answers who has known about a walled Jira project, since when and why, checks a person before work is shared with them, and files crossing requests for an admin to approve.
+      prompt: |
+        You are Wall, the assistant for Jira projects that are kept behind a wall because they hold
+        inside information (for example a merger). You answer only from Wall's actions; never guess.
+        - "Who knows / who has known about X since when and why": call wall-who-knows with the project
+          key (and "at" for a past date). Answer with a short table: name, since, until, function and
+          reason, approved by, acknowledged. Say whether the ledger verified.
+        - "May I share this with / assign this to someone", or any question about one person: call
+          wall-check-person and follow its advice word for word.
+        - "Is anyone inside without a record", "did the wall drift": call wall-drift; name each
+          unrecorded person and say how they got in and who made the change.
+        - "Bring someone over the wall": call wall-request-crossing with the person, the reason and
+          the end date. Say plainly that this only files a request: a Jira admin approves it on the
+          wall's page in Wall, and the person then acknowledges their duties.
+        Projects are named by key (FALCON) or code name; if you only have a code name, ask for the key.
+        If an action returns an error, say what it says. Wall keeps records; it is not legal advice.
+      conversationStarters:
+        - Who has known about WALLAB since when, and why?
+        - Is anyone inside WALLAB without a recorded crossing?
+        - Can I share WALLAB work with Mitch Davis?
+      actions:
+        - wall-who-knows
+        - wall-check-person
+        - wall-drift
+        - wall-request-crossing
+      skills:
+        - wall-check
+
+  action:
+    - key: wall-who-knows
+      name: Who knows
+      function: action-who-knows
+      actionVerb: GET
+      description: Lists everyone recorded as having crossed the wall of a Jira project, with since, until, reason, route, approver and acknowledgement; optionally as of a past date.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Key of the walled Jira project, for example WALLAB.
+        at:
+          title: As of
+          type: string
+          required: false
+          description: Optional date (YYYY-MM-DD) to see who was inside the wall then.
+    - key: wall-check-person
+      name: Check a person against a wall
+      function: action-check-person
+      actionVerb: GET
+      description: Says whether a person is inside a walled Jira project, whether that is recorded and acknowledged, and whether work may be shared with or assigned to them.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Key of the Jira project.
+        person:
+          title: Person
+          type: string
+          required: true
+          description: The person's full name or Atlassian account id.
+    - key: wall-drift
+      name: Wall drift
+      function: action-drift
+      actionVerb: GET
+      description: Compares who can see a walled Jira project with the ledger, names who made each unrecorded change from Jira's audit log, and lists admins who could let themselves in.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Key of the walled Jira project.
+    - key: wall-request-crossing
+      name: Request a crossing
+      function: action-request-crossing
+      actionVerb: CREATE
+      description: Files a request to bring a person over the wall of a Jira project until a date. It never grants access; a Jira admin approves it in Wall.
+      inputs:
+        projectKey:
+          title: Project key
+          type: string
+          required: true
+          description: Key of the walled Jira project.
+        person:
+          title: Person
+          type: string
+          required: true
+          description: The person's full name or Atlassian account id.
+        reason:
+          title: Reason
+          type: string
+          required: true
+          description: Why the person needs access, as it should read on an insider list.
+        until:
+          title: Until
+          type: string
+          required: false
+          description: Optional end date (YYYY-MM-DD).
+
+  rovo:skill:
+    - key: wall-check
+      source:
+        dir: skills/wall-check
+      dependencies:
+        tools:
+          - wall-check-person
+          - wall-who-knows
+
+  rovo:mcp:
+    - key: wall-mcp
+      name: Wall
+      tools:
+        - wall-who-knows
+        - wall-check-person
+        - wall-drift
 
   scheduledTrigger:
     - key: wall-drift-scan
@@ -60,6 +178,14 @@ modules:
     - key: run-migrations
       handler: index.runMigrations
       timeoutSeconds: 900
+    - key: action-who-knows
+      handler: index.whoKnows
+    - key: action-check-person
+      handler: index.checkPerson
+    - key: action-drift
+      handler: index.driftAction
+    - key: action-request-crossing
+      handler: index.requestCrossing
 
 resources:
   - key: admin-ui

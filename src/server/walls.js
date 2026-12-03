@@ -9,6 +9,7 @@ import {
   describeRoute,
   driftFlagInputs,
   driftReport,
+  insidersAt,
   isoTime,
   ledgerState,
   raiseWallInputs,
@@ -159,7 +160,166 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
     return true;
   }
 
+  async function wallFor(projectKey) {
+    const key = String(projectKey ?? '').trim().toUpperCase();
+    const wall = (await store.listWalls()).find((w) => w.projectKey === key);
+    if (!wall) throw new WallError('no-wall', `${key || 'That project'} has no wall.`);
+    return wall;
+  }
+
+  async function names(accountIds) {
+    const ids = [...new Set(accountIds.filter(Boolean))].filter((id) => !PERSONA_NAMES[id]);
+    const out = { ...PERSONA_NAMES };
+    for (let i = 0; i < ids.length; i += 100) {
+      const query = ids.slice(i, i + 100).map((id) => `accountId=${encodeURIComponent(id)}`).join('&');
+      try {
+        const page = await jira.get(`/rest/api/3/user/bulk?maxResults=100&${query}`);
+        for (const u of page?.values ?? []) out[u.accountId] = u.displayName;
+      } catch {
+        // Names are a convenience; account ids still identify people.
+      }
+    }
+    return out;
+  }
+
+  /** A person from an account id or a name; a name must match exactly one person. */
+  async function resolvePerson(text) {
+    const value = String(text ?? '').trim();
+    if (!value) throw new WallError('no-person', 'Name the person (a name or an Atlassian account id).');
+    if (value.includes(':') || /^[0-9a-f]{24}$/i.test(value)) return { accountId: value };
+    if (!/\s/.test(value)) {
+      const user = await jira.get(path`/rest/api/3/user?accountId=${value}`).catch(() => null);
+      if (user?.accountId) return { accountId: user.accountId, displayName: user.displayName };
+    }
+    const found = ((await jira.get(path`/rest/api/3/user/search?query=${value}&maxResults=${10}`)) ?? []).filter((u) => u.accountType === 'atlassian' && u.active !== false);
+    const exact = found.filter((u) => (u.displayName ?? '').toLowerCase() === value.toLowerCase());
+    const matches = exact.length ? exact : found;
+    if (matches.length === 1) return { accountId: matches[0].accountId, displayName: matches[0].displayName };
+    if (!matches.length) throw new WallError('no-person', `Nobody called "${value}" was found.`);
+    throw new WallError('ambiguous-person', `"${value}" matches ${matches.length} people: ${matches.slice(0, 5).map((u) => u.displayName).join(', ')}. Use the full name or the account id.`);
+  }
+
+  const REQUESTS = (wallId) => `requests:${wallId}`;
+
   return {
+    /** Who has known about a walled project, since when and why (optionally as of a time). */
+    async whoKnows(projectKey, { at } = {}) {
+      const wall = await wallFor(projectKey);
+      const records = await store.readLedger(wall.wallId);
+      const verification = verifyChain(records, { anchor: await store.getAnchor(wall.wallId) });
+      const state = ledgerState(records);
+      const asOf = at ? isoTime(at) : null;
+      const crossings = asOf ? insidersAt(state, asOf) : state.crossings;
+      const who = await names(crossings.flatMap((c) => [c.accountId, c.approverAccountId]));
+      return {
+        projectKey: wall.projectKey,
+        codeName: wall.codeName,
+        insideInformation: wall.subject,
+        wallRaised: state.wall?.identifiedAt ?? wall.raisedAt,
+        asOf,
+        ledgerVerified: verification.ok,
+        ledgerHead: verification.head,
+        insiders: crossings.map((c) => ({
+          name: who[c.accountId] ?? c.accountId,
+          accountId: c.accountId,
+          since: c.obtainedAt,
+          until: c.endedAt ?? c.expiresAt ?? null,
+          status: crossingStatus(c, now()),
+          function: c.function,
+          reason: c.baseline ? 'Held access when the wall was raised' : c.reason,
+          through: describeRoute(c.route),
+          approvedBy: c.approverAccountId ? who[c.approverAccountId] ?? c.approverAccountId : null,
+          acknowledgedAt: c.acknowledgedAt,
+        })),
+      };
+    },
+
+    /** May this person see the walled project, and is that recorded? For agents, before sharing or assigning. */
+    async checkPerson(projectKey, { person }) {
+      const wall = await wallFor(projectKey);
+      const who = await resolvePerson(person);
+      const { snapshot, tiers } = await scan(wall.projectKey, null);
+      const sees = tiers.canSee?.find((p) => p.accountId === who.accountId) ?? null;
+      const crossing = ledgerState(await store.readLedger(wall.wallId)).openByAccount.get(who.accountId) ?? null;
+      const name = who.displayName ?? snapshot.users.find((u) => u.accountId === who.accountId)?.displayName ?? who.accountId;
+      const status = crossing ? crossingStatus(crossing, now()) : null;
+      let verdict;
+      if (sees && crossing && status === 'active') verdict = 'inside-recorded';
+      else if (sees && crossing) verdict = 'inside-pending';
+      else if (sees) verdict = 'inside-unrecorded';
+      else verdict = 'outside';
+      const advice = {
+        'inside-recorded': `${name} is inside the wall with an acknowledged crossing${crossing?.expiresAt ? ` until ${crossing.expiresAt.slice(0, 10)}` : ''}. Sharing ${wall.projectKey} work with them is within the wall.`,
+        'inside-pending': `${name} is inside the wall, but the crossing is ${status === 'expired' ? 'past its end date' : 'not acknowledged yet'}. Ask an admin before sharing more.`,
+        'inside-unrecorded': `${name} can see ${wall.projectKey} without a recorded crossing. Do not share more; an admin should record or remove that access.`,
+        outside: `${name} is outside the wall. Do not share ${wall.projectKey} work with them or assign it to them; request a crossing first.`,
+      }[verdict];
+      return {
+        projectKey: wall.projectKey,
+        person: { name, accountId: who.accountId },
+        verdict,
+        canSee: Boolean(sees),
+        through: sees ? sees.routes.map(describeRoute) : [],
+        crossing: crossing ? { status, since: crossing.obtainedAt, until: crossing.expiresAt, reason: crossing.reason } : null,
+        advice,
+      };
+    },
+
+    /** Drift, for Rovo: unrecorded access with who caused it, overstays, openings, admins who could let themselves in. */
+    async driftSummary(projectKey, { by } = {}) {
+      const wall = await wallFor(projectKey);
+      const view = await this.wallView(wall.wallId, { by });
+      if (!view.drift) return { projectKey: wall.projectKey, status: 'not-analysable', reason: view.tiers.reason };
+      const who = await names(view.tiers.selfAdmit);
+      return {
+        projectKey: wall.projectKey,
+        status: view.drift.status,
+        checkedAt: view.drift.at,
+        summary: view.drift.summary,
+        unrecorded: view.drift.unrecorded.map((u) => ({ name: u.displayName, accountId: u.accountId, how: u.attribution.sentence })),
+        overstays: view.drift.overstay.map((o) => ({ name: o.displayName, expired: o.expiresAt })),
+        openings: view.tiers.openings.map((o) => o.label),
+        adminsWhoCouldLetThemselvesIn: view.tiers.selfAdmit.map((id) => who[id] ?? id),
+        ledgerVerified: view.verification.ok,
+      };
+    },
+
+    /** File a request to bring a person over the wall. It never grants access; an admin decides on Wall's page. */
+    async requestCrossing(projectKey, { person, reason, until, by }) {
+      if (!by) throw new WallError('no-user', 'A request is filed by a signed-in person.');
+      const wall = await wallFor(projectKey);
+      const who = await resolvePerson(person);
+      const text = String(reason ?? '').trim();
+      if (text.length < 3) throw new WallError('no-reason', 'Give a reason of at least three characters.');
+      const expiresAt = expiryTime(until);
+      if (ledgerState(await store.readLedger(wall.wallId)).openByAccount.has(who.accountId)) {
+        throw new WallError('already-open', 'This person already has an open crossing.');
+      }
+      const all = (await store.getSettings(REQUESTS(wall.wallId))).items ?? [];
+      const request = { requestId: `R${Date.parse(now()).toString(36)}${all.length}`, accountId: who.accountId, reason: text, expiresAt: expiresAt ?? null, requestedBy: by, requestedAt: now() };
+      await store.setSettings(REQUESTS(wall.wallId), { items: [...all, request] });
+      return { ...request, projectKey: wall.projectKey, status: 'pending', next: 'A Jira admin approves or declines it on the wall\'s page in Wall.' };
+    },
+
+    async listRequests(wallId) {
+      const items = (await store.getSettings(REQUESTS(wallId))).items ?? [];
+      const who = await names(items.flatMap((r) => [r.accountId, r.requestedBy]));
+      return items.map((r) => ({ ...r, name: who[r.accountId] ?? r.accountId, requestedByName: who[r.requestedBy] ?? r.requestedBy }));
+    },
+
+    async decideRequest(wallId, { requestId, approve, by }) {
+      const items = (await store.getSettings(REQUESTS(wallId))).items ?? [];
+      const request = items.find((r) => r.requestId === requestId);
+      if (!request) throw new WallError('no-request', 'That request is no longer pending.');
+      let result = { requestId, approved: false };
+      if (approve) {
+        const granted = await this.grantCrossing(wallId, { accountId: request.accountId, reason: request.reason, expiresAt: request.expiresAt, by, requestedBy: request.requestedBy });
+        result = { requestId, approved: true, crossingId: granted.crossingId };
+      }
+      await store.setSettings(REQUESTS(wallId), { items: items.filter((r) => r.requestId !== requestId) });
+      return result;
+    },
+
     /** Company-managed projects, with the ones already walled marked. */
     async candidateProjects() {
       const walled = new Set((await store.listWalls()).map((w) => w.projectKey));

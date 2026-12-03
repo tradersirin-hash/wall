@@ -70,7 +70,7 @@ async function requireAdmin(context) {
   if (!answer?.permissions?.ADMINISTER?.havePermission) {
     throw new WallError('not-admin', 'Only Jira admins can use Wall.');
   }
-  return context.accountId;
+  return context?.accountId ?? context?.principal?.accountId;
 }
 
 function failure(error) {
@@ -108,6 +108,8 @@ resolver.define('recordCrossing', guarded((p, by) =>
 resolver.define('labState', guarded(() => lab.state()));
 resolver.define('createLab', guarded((_p, by) => lab.create({ by })));
 resolver.define('removeLab', guarded((_p, by) => lab.teardown({ by })));
+resolver.define('listRequests', guarded((p) => service.listRequests(p.wallId)));
+resolver.define('decideRequest', guarded((p, by) => service.decideRequest(p.wallId, { requestId: p.requestId, approve: Boolean(p.approve), by })));
 resolver.define('deleteWall', guarded(async (p, by) => {
   const result = await service.deleteWall(p.wallId, { confirmKey: p.confirmKey, by });
   console.log(`Wall deleted: ${result.projectKey} (${result.recordsDeleted} records)`);
@@ -132,6 +134,22 @@ const forSelf = (fn) => async ({ context }) => {
 panel.define('panelState', forSelf((args) => service.panelState(args)));
 panel.define('acknowledge', forSelf((args) => service.acknowledge(args)));
 export const panelHandler = panel.getDefinitions();
+
+// Rovo actions (also exposed as MCP tools). Same rule as the admin page: Jira admins only.
+// Errors come back as plain text so the agent can say what went wrong.
+const action = (fn) => async (payload, context) => {
+  try {
+    await ensureSchema();
+    const by = await requireAdmin(context);
+    return await fn(payload ?? {}, by);
+  } catch (error) {
+    return { error: failure(error).error.message };
+  }
+};
+export const whoKnows = action((p) => service.whoKnows(p.projectKey, { at: p.at }));
+export const checkPerson = action((p) => service.checkPerson(p.projectKey, { person: p.person }));
+export const driftAction = action((p, by) => service.driftSummary(p.projectKey, { by }));
+export const requestCrossing = action((p, by) => service.requestCrossing(p.projectKey, { person: p.person, reason: p.reason, until: p.until, by }));
 
 /** Scheduled trigger: check every wall and flag new unrecorded crossings. */
 export async function driftScan() {

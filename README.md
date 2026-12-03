@@ -17,6 +17,8 @@ Wall runs entirely on Atlassian's Forge platform and makes no outbound calls. Bu
 
 **Install:** [Install Wall on your Jira site](https://developer.atlassian.com/console/install/2cd259ce-455b-4572-a4c7-2aad263b1402?signature=AYABeLRFsMersZ2%2FVxxz3Fv20RkAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucBkog6bliUSpPA9kLyiRBOwQAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDAGDXTLwVbq6ksSxZgIBEIA7k4dmdaCYPk5B3gMzyOwStJc1BYBOajFNSlC9kDBm7NZZgoVtjJhj2mA4m2LDWq2a1JcpQnaBp35IkRMAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgFMl4OcqJHgaPWeQxD5ZcQ9AAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMYqq72yChvoiKfRRKAgEQgDuLEZrTccKmvThODDJ9GwxsNUTsWhxzSvS8c0uqT52H7YaK4knC5eFIK35XajJJf8ajpimZbfT1lVBC%2FgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEATykaysY9IZ6pxgo1ZAdQ6cAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAwQaprsqQWof5rAELkCARCAO81zZ%2Bt10JpDPqkcxcEvRLFkMqnYDmIswceXF2LsjBatOZ3MMEkOLuaXCWqRiWPyZEO%2BN8esFUdkZ9NIAgAAAAAMAAAQAAAAAAAAAAAAAAAAAAvFxkDpVLfBAGB6Gw2B9Kf%2F%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADL1glVD4yrDzFiDicmgVgXj2V8nmhlJ5%2FTF4jwSGd1RuHstoRlmC5EVZADOawoFEtMteMKwdCQf5eJg4FdgMIWbKQA%3D&product=jira). Open it as an admin of a Jira Cloud site and approve the requested access. Installing an app that reads the Teamwork Graph needs an organization admin. If the first attempt says "An unexpected error occurred", try once more.
 
+**Fastest start:** on the Wall page, click **Create the Lab**. It builds "Project Falcon (Wall Lab)", a sealed sample project with three weeks of history; **Remove the Lab…** deletes everything it created.
+
 **Five-minute tour:**
 
 1. In Jira, open **Settings (gear) > Marketplace apps** ("Apps" on some sites), then **Wall** in the left sidebar.
@@ -32,11 +34,19 @@ If Jira opens its onboarding page ("What kind of work do you do?") when you foll
 
 **Remove:** **Delete this wall** at the bottom of a wall's page removes the wall and its whole ledger; Jira access does not change.
 
+## Rovo and other agents
+
+- **Rovo agent "Wall":** ask "Who has known about WALLAB since when, and why?", "Is anyone inside WALLAB without a recorded crossing?", "Can I share WALLAB work with Mitch Davis?" or "Bring Mitch Davis over the WALLAB wall until 30 January to review the model". Requests are only filed: a Jira admin approves them on the wall's page (**Bring someone over** tab), and the person then acknowledges in the work item panel.
+- **Reusable skill `wall-check`** ([skills/wall-check/SKILL.md](skills/wall-check/SKILL.md)): other Rovo agents call Wall before they share, assign or mention, and follow its verdict.
+- **MCP:** Wall's `rovo:mcp` module exposes `wall-who-knows`, `wall-check-person` and `wall-drift` through Atlassian's Rovo MCP server. Connect your own agent to that server, sign in to the site where Wall is installed, and load the same SKILL.md so the agent knows when to ask.
+
+Wall answers Jira admins only, in the app, in Rovo and over MCP.
+
 ## Status
 
-Working now: raising a wall, both tiers, the ledger with verification, drift with audit-log attribution, the hourly check that writes new drift into the ledger, and deleting a wall.
+Working now: raising a wall, both tiers, the ledger with verification, drift with audit-log attribution, the hourly check (flags drift into the ledger, ends expired crossings), bringing people over the wall and ending crossings, recording a crossing after the fact, acknowledgement in the work item panel, Lab mode, the Rovo agent with its actions and skill, the MCP tools, and deleting a wall.
 
-Coming next: the crossing workflow (request, approve, grant through Wall's role, acknowledge in the work item panel, expire and remove), recording a crossing after the fact from the Drift tab, Lab mode (a sample walled project with a believable history on an empty site), Teamwork Graph engagement evidence, the insider-list export, and a Rovo agent with a reusable `wall-check` skill.
+Coming next: Teamwork Graph engagement evidence and the insider-list export view.
 
 ## Privacy and terms
 

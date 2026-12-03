@@ -267,6 +267,44 @@ function BringOverForm({ view, onGranted }) {
   );
 }
 
+function Requests({ view, onDone }) {
+  const [items, setItems] = useState([]);
+  const [error, setError] = useState(null);
+  const load = () => call('listRequests', { wallId: view.wall.wallId }).then(setItems).catch((e) => setError(e.message));
+  useEffect(() => {
+    load();
+  }, [view.at]);
+  const decide = async (requestId, approve) => {
+    setError(null);
+    try {
+      await call('decideRequest', { wallId: view.wall.wallId, requestId, approve });
+      await load();
+      onDone();
+    } catch (e) {
+      setError(e.message);
+    }
+  };
+  if (!items.length && !error) return null;
+  return (
+    <SectionMessage appearance="information" title={`${n(items.length, 'request')} to bring someone over`}>
+      <Stack space="space.100">
+        {items.map((r) => (
+          <Stack key={r.requestId} space="space.050">
+            <Text>
+              {r.requestedByName} asks to bring {r.name} over the wall{r.expiresAt ? ` until ${fmt(r.expiresAt)}` : ''}: {r.reason}
+            </Text>
+            <Inline space="space.100">
+              <Button appearance="primary" spacing="compact" onClick={() => decide(r.requestId, true)}>Approve and grant</Button>
+              <Button appearance="subtle" spacing="compact" onClick={() => decide(r.requestId, false)}>Decline</Button>
+            </Inline>
+          </Stack>
+        ))}
+        {error ? <ErrorMessage>{error}</ErrorMessage> : null}
+      </Stack>
+    </SectionMessage>
+  );
+}
+
 function BringOver({ view, onDone }) {
   const [formKey, setFormKey] = useState(0);
   const [done, setDone] = useState(null);
@@ -292,6 +330,7 @@ function BringOver({ view, onDone }) {
   }
   return (
     <Stack space="space.150">
+      <Requests view={view} onDone={onDone} />
       <Text>Wall adds the person to the project role below as the app, and records the crossing with you as the approver. You cannot approve your own crossing.</Text>
       <Stack space="space.050">
         <Label labelFor="crossing-role">Role Wall adds people to</Label>
