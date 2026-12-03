@@ -642,6 +642,85 @@ function WallPage({ wallId, me, onBack }) {
 
 // ---------------------------------------------------------------------------
 
+function LabCard({ onOpen, onChanged }) {
+  const [lab, setLab] = useState(undefined);
+  const [busy, setBusy] = useState(null);
+  const [confirm, setConfirm] = useState(false);
+  const [message, setMessage] = useState(null);
+
+  const load = () => call('labState').then(setLab).catch(() => setLab(null));
+  useEffect(() => {
+    load();
+  }, []);
+
+  const create = async () => {
+    setBusy('create');
+    setMessage(null);
+    try {
+      const result = await call('createLab');
+      setMessage(result.warnings?.length ? `Created, with notes: ${result.warnings.join(' ')}` : null);
+      await load();
+      onChanged();
+      onOpen(result.wallId);
+    } catch (e) {
+      setMessage(e.message);
+      await load();
+    } finally {
+      setBusy(null);
+    }
+  };
+  const remove = async () => {
+    setBusy('remove');
+    setMessage(null);
+    try {
+      const result = await call('removeLab');
+      setMessage(result.failed.length ? `Removed ${result.removed.join(', ')}; could not remove ${result.failed.join(', ')}.` : 'The Lab and everything it created are removed.');
+      setConfirm(false);
+      await load();
+      onChanged();
+    } catch (e) {
+      setMessage(e.message);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (lab === undefined) return null;
+  return (
+    <SectionMessage appearance="discovery" title={lab ? `The Lab is set up: ${lab.projectKey}` : 'Try Wall on sample data'}>
+      <Stack space="space.100">
+        {lab ? (
+          <Text>
+            Project Falcon (Wall Lab) is walled with three weeks of sample history. You can administer it but not see it: open {lab.projectKey} &gt; Project settings &gt; People, add yourself to "Walled (Wall Lab)", then click Check now on the wall and watch Wall name you.
+          </Text>
+        ) : (
+          <Text>
+            The Lab creates "Project Falcon (Wall Lab)": a company-managed project with its own permission scheme and role, a few sample work items, and a wall with three weeks of sample history (people on this site play the current insiders; named personas fill the past). You can administer it but not see it, so you can test the moment an admin lets themselves in. One click removes everything it created.
+          </Text>
+        )}
+        {message ? <Text>{message}</Text> : null}
+        <Inline space="space.100">
+          {lab ? (
+            <>
+              <Button appearance="primary" onClick={() => onOpen(lab.projectId)}>Open the Lab wall</Button>
+              {confirm ? (
+                <>
+                  <Button appearance="danger" isDisabled={busy === 'remove'} onClick={remove}>{busy === 'remove' ? 'Removing…' : 'Remove the project, scheme, role and wall'}</Button>
+                  <Button appearance="subtle" onClick={() => setConfirm(false)}>Cancel</Button>
+                </>
+              ) : (
+                <Button appearance="subtle" onClick={() => setConfirm(true)}>Remove the Lab…</Button>
+              )}
+            </>
+          ) : (
+            <Button appearance="primary" isDisabled={busy === 'create'} onClick={create}>{busy === 'create' ? 'Creating the Lab…' : 'Create the Lab'}</Button>
+          )}
+        </Inline>
+      </Stack>
+    </SectionMessage>
+  );
+}
+
 const App = () => {
   const [me, setMe] = useState(null);
   const [walls, setWalls] = useState(null);
@@ -678,6 +757,7 @@ const App = () => {
       <Text>A wall keeps a need-to-know project walled: who can see it, who can change that, and a hash-chained ledger of every crossing. Wall helps keep the records; it does not make anyone compliant with anything by itself.</Text>
       {error ? <SectionMessage appearance="error" title="Wall could not load"><Text>{error}</Text></SectionMessage> : null}
       {walls ? <WallList walls={walls} onOpen={setOpen} /> : error ? null : <Spinner label="Loading walls" />}
+      <LabCard onOpen={setOpen} onChanged={loadWalls} />
       {raising ? (
         <Box padding="space.150">
           <Heading as="h3" size="small">Raise a wall</Heading>

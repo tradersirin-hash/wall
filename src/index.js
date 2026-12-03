@@ -14,6 +14,7 @@ import { JiraError, createJira } from './server/jira.js';
 import { MIGRATIONS } from './server/schema.js';
 import { createSqlStore } from './server/store.js';
 import { WallError, createWallService } from './server/walls.js';
+import { LabError, createLabService } from './server/lab.js';
 import { LedgerError } from './engine/index.js';
 
 // This package is an ES module, so a default import of a CommonJS package (such as
@@ -48,6 +49,8 @@ async function appAccountId() {
 }
 
 const service = createWallService({ jira: appJira, store, now, appAccountId });
+// The Lab creates Jira objects with the signed-in admin's own rights.
+const lab = createLabService({ jira: appJira, adminJira: userJira, store, now });
 
 async function runMigrationsNow() {
   let runner = migrationRunner;
@@ -71,7 +74,7 @@ async function requireAdmin(context) {
 }
 
 function failure(error) {
-  if (error instanceof WallError || error instanceof LedgerError) return { error: { code: error.code, message: error.message } };
+  if (error instanceof WallError || error instanceof LedgerError || error instanceof LabError) return { error: { code: error.code, message: error.message } };
   if (error instanceof JiraError) return { error: { code: `jira-${error.status}`, message: error.message } };
   console.error('Wall resolver failed', error);
   return { error: { code: 'unexpected', message: 'Something went wrong. Try again; if it persists, check the app logs.' } };
@@ -102,6 +105,9 @@ resolver.define('endCrossing', guarded((p, by) => service.endCrossing(p.wallId, 
 resolver.define('recordCrossing', guarded((p, by) =>
   service.recordCrossing(p.wallId, { accountId: p.accountId, reason: p.reason, fn: p.fn, expiresAt: p.expiresAt, by }),
 ));
+resolver.define('labState', guarded(() => lab.state()));
+resolver.define('createLab', guarded((_p, by) => lab.create({ by })));
+resolver.define('removeLab', guarded((_p, by) => lab.teardown({ by })));
 resolver.define('deleteWall', guarded(async (p, by) => {
   const result = await service.deleteWall(p.wallId, { confirmKey: p.confirmKey, by });
   console.log(`Wall deleted: ${result.projectKey} (${result.recordsDeleted} records)`);

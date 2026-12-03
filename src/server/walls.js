@@ -20,6 +20,7 @@ import {
   wallTiers,
 } from '../engine/index.js';
 import { readAuditChanges } from './audit.js';
+import { PERSONA_NAMES } from './lab.js';
 import { path } from './jira.js';
 import { compareWithJiraBrowse, scanProjects } from './scan.js';
 import { ConflictError } from './store.js';
@@ -64,7 +65,7 @@ function usableRoles(tiers) {
 
 function person(snapshot, accountId) {
   const user = snapshot.users.find((u) => u.accountId === accountId);
-  return { accountId, displayName: user?.displayName ?? accountId, active: user?.active !== false, accountType: user?.accountType ?? 'atlassian' };
+  return { accountId, displayName: user?.displayName ?? PERSONA_NAMES[accountId] ?? accountId, active: user?.active !== false, accountType: user?.accountType ?? 'atlassian' };
 }
 
 /** Tiers without the raw paths, for the UI and for Rovo. */

@@ -15,7 +15,6 @@ export const LAB = Object.freeze({
   codeName: 'Falcon',
   subject: 'Project Falcon: proposed acquisition of a listed competitor. Wall Lab sample data, not a real deal.',
   roleName: 'Walled (Wall Lab)',
-  groupName: 'wall-lab-deal-team',
 });
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -38,9 +37,8 @@ export function labScenario({ now, adminAccountId, people }) {
   const ago = (ms) => new Date(t0 - ms).toISOString();
   const ahead = (ms) => new Date(t0 + ms).toISOString();
   const humans = people.filter((p) => p.accountType !== 'app' && p.accountId !== adminAccountId);
-  const [a, b, c, d] = humans;
+  const [a, b, c] = humans;
   const role = { kind: 'role', roleId: 'lab-role', roleName: LAB.roleName };
-  const group = { kind: 'group', groupId: 'lab-group', groupName: LAB.groupName };
   const by = adminAccountId;
 
   const inputs = [
@@ -52,7 +50,6 @@ export function labScenario({ now, adminAccountId, people }) {
     },
   ];
   const roleMembers = [];
-  const groupMembers = [];
   const personas = [];
   let next = 0;
   const grant = (accountId, routeSpec, reason, fn, at, expiresAt) => {
@@ -82,11 +79,11 @@ export function labScenario({ now, adminAccountId, people }) {
     end(xa, ago(2 * DAY), 'removed');
   }
 
-  // B: analyst whose crossing expired yesterday but who is still in the group (overstay).
+  // B: analyst whose crossing expired yesterday. Wall's hourly check ends it and removes the access.
   if (b) {
-    const xb = grant(b.accountId, group, 'Builds the valuation model.', 'Financial analyst', ago(14 * DAY), ago(1 * DAY));
+    const xb = grant(b.accountId, role, 'Builds the valuation model.', 'Financial analyst', ago(14 * DAY), ago(1 * DAY));
     ack(b.accountId, xb, ago(13 * DAY));
-    groupMembers.push(b.accountId);
+    roleMembers.push(b.accountId);
   }
 
   // C: brought over two hours ago, acknowledgement still pending.
@@ -101,37 +98,29 @@ export function labScenario({ now, adminAccountId, people }) {
     end(x3, ago(9 * DAY), 'removed');
   }
 
-  // D: added to the group without a crossing, so the drift check has something to find.
-  const unrecorded = d ? { accountId: d.accountId, route: group, note: 'Lab adds this person to the group with no ledger record.' } : null;
-  if (d) groupMembers.push(d.accountId);
+  // No unrecorded crossing is planted: Wall would add that person itself and then name
+  // itself as the cause. The live moment is the admin adding themselves on People.
 
   return {
     lab: LAB,
     project: { key: LAB.projectKey, name: LAB.projectName, description: `${LAB.subject} Created by ${LAB.marker}; remove it with Lab teardown.` },
     role: { name: LAB.roleName, members: roleMembers },
-    group: { name: LAB.groupName, members: groupMembers },
-    scheme: {
-      name: `${LAB.projectName} scheme`,
-      browse: [{ holder: 'role', name: LAB.roleName }, { holder: 'group', name: LAB.groupName }],
-      administer: [{ holder: 'user', accountId: adminAccountId }],
-    },
+    scheme: { name: `${LAB.projectName} scheme`, browse: [{ holder: 'role', name: LAB.roleName }] },
     // Stable sort by time, so the ledger reads in the order things happened.
     ledgerInputs: inputs.map((input, i) => ({ input, i })).sort((x, y) => x.input.at.localeCompare(y.input.at) || x.i - y.i).map((x) => x.input),
     personas,
-    unrecorded,
     liveMoment: `Open the project's People settings as an admin and add yourself to "${LAB.roleName}". Wall will flag the crossing and name who made it.`,
-    teardown: ['ledger', 'project', 'permission scheme', 'project role', 'group'],
-    peopleUsed: humans.slice(0, 4).map((p) => p.accountId),
+    teardown: ['ledger', 'project', 'permission scheme', 'project role'],
+    peopleUsed: humans.slice(0, 3).map((p) => p.accountId),
   };
 }
 
 /** Lab ledger inputs with the planned ids replaced by the ids Jira gave the created objects. */
-export function bindLabIds(inputs, { projectId, roleId, groupId }) {
+export function bindLabIds(inputs, { projectId, roleId }) {
   return inputs.map((input) => {
     const data = { ...input.data };
     if (input.type === RecordType.WALL_RAISED) data.projectId = projectId;
     if (data.route?.kind === 'role') data.route = { ...data.route, roleId };
-    if (data.route?.kind === 'group') data.route = { ...data.route, groupId };
     return { ...input, wallId: input.type === RecordType.WALL_RAISED ? projectId : input.wallId, data };
   });
 }
