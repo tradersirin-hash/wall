@@ -31,7 +31,7 @@ Wall runs entirely on Atlassian's Forge platform and makes no outbound calls. Bu
    - **Bring someone over**, **Engagement** and **Export**: grant a crossing, see who actually works in the project (Teamwork Graph), and prepare the insider list.
 4. **The live moment:** in a project whose scheme grants Browse only through roles, open **Project settings > People**, add yourself to a role, then click **Check now** in Wall. The Drift tab shows you as an unrecorded crossing: "*You* added themselves to role … on … UTC".
 
-If Jira opens its onboarding page ("What kind of work do you do?") when you follow a work item link, open the project from **Projects** or its board instead.
+If Jira opens its onboarding page ("What kind of work do you do?") when you follow a work item link, open the project from **Projects** or its board instead. Right after the Lab creates WALLAB, Jira's board and search can take a minute to show its work items; give it a minute, or open the board and select WALLAB-1.
 
 **Remove:** **Delete this wall** at the bottom of a wall's page removes the wall and its whole ledger; Jira access does not change.
 
