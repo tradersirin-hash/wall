@@ -43,7 +43,7 @@ test('an admin brings a person over the wall: Wall adds them to the role and rec
   assert.equal(crossing.type, RecordType.CROSSING_GRANTED);
   assert.deepEqual(crossing.data.route, { kind: 'role', roleId: '10100', roleName: 'Walled' });
   assert.equal(crossing.data.approverAccountId, 'u-eli');
-  assert.equal(crossing.data.expiresAt, '2027-01-31T23:59:00.000Z');
+  assert.equal(crossing.data.expiresAt, '2027-01-31T23:59:59.000Z');
   const view = await service.wallView('10400', { by: 'u-eli' });
   assert.equal(view.drift.unrecorded.length, 0, 'the new crossing is recorded');
   assert.equal(view.crossings.find((c) => c.accountId === 'u-kim').status, 'awaiting-acknowledgement');

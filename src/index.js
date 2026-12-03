@@ -149,7 +149,7 @@ const action = (fn) => async (payload, context) => {
 export const whoKnows = action((p) => service.whoKnows(p.projectKey, { at: p.at }));
 export const checkPerson = action((p) => service.checkPerson(p.projectKey, { person: p.person }));
 export const driftAction = action((p, by) => service.driftSummary(p.projectKey, { by }));
-export const requestCrossing = action((p, by) => service.requestCrossing(p.projectKey, { person: p.person, reason: p.reason, until: p.until, by }));
+export const requestCrossing = action((p, by) => service.requestCrossing(p.projectKey, { person: p.person, reason: p.reason, fn: p.function, until: p.until, by }));
 
 /** Scheduled trigger: check every wall and flag new unrecorded crossings. */
 export async function driftScan() {

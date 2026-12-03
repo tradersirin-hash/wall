@@ -73,7 +73,7 @@ test('a crossing request never grants by itself; an admin approves or declines i
   assert.equal(request.status, 'pending');
   assert.equal((await service.checkPerson('FALCON', { person: 'u-kim' })).verdict, 'outside', 'nothing granted yet');
   const pending = await service.listRequests('10400');
-  assert.deepEqual(pending.map((r) => [r.name, r.requestedByName, r.expiresAt]), [['Kim', 'Bea', '2027-01-31T23:59:00.000Z']]);
+  assert.deepEqual(pending.map((r) => [r.name, r.requestedByName, r.expiresAt]), [['Kim', 'Bea', '2027-01-31T23:59:59.000Z']]);
   const decided = await service.decideRequest('10400', { requestId: request.requestId, approve: true, by: 'u-eli' });
   assert.equal(decided.approved, true);
   assert.equal((await service.checkPerson('FALCON', { person: 'u-kim' })).verdict, 'inside-pending');

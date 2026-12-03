@@ -53,7 +53,7 @@ export function acknowledgementStatement(subject) {
 function expiryTime(value) {
   if (value == null || value === '') return undefined;
   const text = String(value).trim();
-  return isoTime(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T23:59:00Z` : text);
+  return isoTime(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T23:59:59Z` : text);
 }
 
 /**
@@ -218,7 +218,9 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
         wallRaised: state.wall?.identifiedAt ?? wall.raisedAt,
         asOf,
         ledgerVerified: verification.ok,
+        ledgerRecords: verification.length,
         ledgerHead: verification.head,
+        note: 'These are recorded crossings only. People who can see the project without a record are found by wall-drift.',
         insiders: crossings.map((c) => ({
           name: who[c.accountId] ?? c.accountId,
           accountId: c.accountId,
@@ -285,7 +287,7 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
     },
 
     /** File a request to bring a person over the wall. It never grants access; an admin decides on Wall's page. */
-    async requestCrossing(projectKey, { person, reason, until, by }) {
+    async requestCrossing(projectKey, { person, reason, fn, until, by }) {
       if (!by) throw new WallError('no-user', 'A request is filed by a signed-in person.');
       const wall = await wallFor(projectKey);
       const who = await resolvePerson(person);
@@ -296,7 +298,7 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
         throw new WallError('already-open', 'This person already has an open crossing.');
       }
       const all = (await store.getSettings(REQUESTS(wall.wallId))).items ?? [];
-      const request = { requestId: `R${Date.parse(now()).toString(36)}${all.length}`, accountId: who.accountId, reason: text, expiresAt: expiresAt ?? null, requestedBy: by, requestedAt: now() };
+      const request = { requestId: `R${Date.parse(now()).toString(36)}${all.length}`, accountId: who.accountId, reason: text, function: String(fn ?? '').trim() || null, expiresAt: expiresAt ?? null, requestedBy: by, requestedAt: now() };
       await store.setSettings(REQUESTS(wall.wallId), { items: [...all, request] });
       return { ...request, projectKey: wall.projectKey, status: 'pending', next: 'A Jira admin approves or declines it on the wall\'s page in Wall.' };
     },
@@ -313,8 +315,8 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
       if (!request) throw new WallError('no-request', 'That request is no longer pending.');
       let result = { requestId, approved: false };
       if (approve) {
-        const granted = await this.grantCrossing(wallId, { accountId: request.accountId, reason: request.reason, expiresAt: request.expiresAt, by, requestedBy: request.requestedBy });
-        result = { requestId, approved: true, crossingId: granted.crossingId };
+        const granted = await this.grantCrossing(wallId, { accountId: request.accountId, reason: request.reason, fn: request.function, expiresAt: request.expiresAt, by, requestedBy: request.requestedBy });
+        result = { requestId, approved: true, crossingId: granted.crossingId, role: granted.role, accountId: request.accountId };
       }
       await store.setSettings(REQUESTS(wallId), { items: items.filter((r) => r.requestId !== requestId) });
       return result;

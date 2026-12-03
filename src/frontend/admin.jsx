@@ -241,7 +241,7 @@ function BringOverForm({ view, onGranted }) {
 
   return (
     <Form onSubmit={handleSubmit(submit)}>
-      <FormSection>
+      <Stack space="space.150">
         <Stack space="space.150">
           <UserPicker label="Person" name="person" placeholder="Search for a person" onChange={(user) => setPerson(user)} />
           <Stack space="space.050">
@@ -259,43 +259,52 @@ function BringOverForm({ view, onGranted }) {
           </Stack>
           {error ? <ErrorMessage>{error}</ErrorMessage> : null}
         </Stack>
-      </FormSection>
-      <FormFooter align="start">
-        <Button appearance="primary" type="submit" isDisabled={busy}>{busy ? 'Recording…' : 'Bring over the wall'}</Button>
-      </FormFooter>
+        <Inline>
+          <Button appearance="primary" type="submit" isDisabled={busy}>{busy ? 'Recording…' : 'Bring over the wall'}</Button>
+        </Inline>
+      </Stack>
     </Form>
   );
 }
 
-function Requests({ view, onDone }) {
+function Requests({ view, me, onDone }) {
   const [items, setItems] = useState([]);
   const [error, setError] = useState(null);
+  const [done, setDone] = useState(null);
   const load = () => call('listRequests', { wallId: view.wall.wallId }).then(setItems).catch((e) => setError(e.message));
   useEffect(() => {
     load();
   }, [view.at]);
-  const decide = async (requestId, approve) => {
+  const decide = async (request, approve) => {
     setError(null);
     try {
-      await call('decideRequest', { wallId: view.wall.wallId, requestId, approve });
+      const result = await call('decideRequest', { wallId: view.wall.wallId, requestId: request.requestId, approve });
+      setDone(approve ? `${request.name} was brought over the wall through role "${result.role?.roleName}".` : `The request for ${request.name} was declined.`);
       await load();
       onDone();
     } catch (e) {
       setError(e.message);
     }
   };
-  if (!items.length && !error) return null;
+  if (!items.length && !error) {
+    return done ? (
+      <SectionMessage appearance="success">
+        <Text>{done}</Text>
+      </SectionMessage>
+    ) : null;
+  }
   return (
     <SectionMessage appearance="information" title={`${n(items.length, 'request')} to bring someone over`}>
       <Stack space="space.100">
         {items.map((r) => (
           <Stack key={r.requestId} space="space.050">
             <Text>
-              {r.requestedByName} asks to bring {r.name} over the wall{r.expiresAt ? ` until ${fmt(r.expiresAt)}` : ''}: {r.reason}
+              {r.requestedByName} asks to bring {r.name} over the wall{r.expiresAt ? ` until ${fmt(r.expiresAt)}` : ''}: {r.function ? `${r.function}: ` : ''}{r.reason}
+              {r.requestedBy === me ? ' You filed this request yourself; a second admin approving it is the stronger record.' : ''}
             </Text>
             <Inline space="space.100">
-              <Button appearance="primary" spacing="compact" onClick={() => decide(r.requestId, true)}>Approve and grant</Button>
-              <Button appearance="subtle" spacing="compact" onClick={() => decide(r.requestId, false)}>Decline</Button>
+              <Button appearance="primary" spacing="compact" onClick={() => decide(r, true)}>Approve and grant</Button>
+              <Button appearance="subtle" spacing="compact" onClick={() => decide(r, false)}>Decline</Button>
             </Inline>
           </Stack>
         ))}
@@ -305,7 +314,7 @@ function Requests({ view, onDone }) {
   );
 }
 
-function BringOver({ view, onDone }) {
+function BringOver({ view, me, onDone }) {
   const [formKey, setFormKey] = useState(0);
   const [done, setDone] = useState(null);
   const [error, setError] = useState(null);
@@ -330,7 +339,7 @@ function BringOver({ view, onDone }) {
   }
   return (
     <Stack space="space.150">
-      <Requests view={view} onDone={onDone} />
+      <Requests view={view} me={me} onDone={onDone} />
       <Text>Wall adds the person to the project role below as the app, and records the crossing with you as the approver. You cannot approve your own crossing.</Text>
       <Stack space="space.050">
         <Label labelFor="crossing-role">Role Wall adds people to</Label>
@@ -701,7 +710,7 @@ function WallPage({ wallId, me, onBack }) {
               <Box padding="space.150"><Ledger view={view} reload={load} /></Box>
             </TabPanel>
             <TabPanel>
-              <Box padding="space.150"><BringOver view={view} onDone={load} /></Box>
+              <Box padding="space.150"><BringOver view={view} me={me} onDone={load} /></Box>
             </TabPanel>
           </Tabs>
           <DeleteWall wall={view.wall} onDeleted={onBack} />
