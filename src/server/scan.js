@@ -31,7 +31,7 @@ function styleOf(project) {
  * @param {ReturnType<import('./jira.js').createJira>} jira
  * @param {{ projectKeys: string[], takenAt: string, extraAccountIds?: string[], adminCheckLimit?: number }} options
  */
-export async function scanProjects(jira, { projectKeys, takenAt, extraAccountIds = [], adminCheckLimit = 100, discoverAdmins = true }) {
+export async function scanProjects(jira, { projectKeys, takenAt, extraAccountIds = [], adminCheckLimit = 100, discoverAdmins = true, cachedChecks = [], cacheTtlMs = 6 * 60 * 60 * 1000 }) {
   const users = new Map();
   const groups = new Map();
   const roles = new Map();
@@ -165,10 +165,17 @@ export async function scanProjects(jira, { projectKeys, takenAt, extraAccountIds
 
   const everyone = [...new Set([...extraAccountIds.filter(Boolean), ...adminCandidates, ...users.keys()])];
   const candidates = everyone.slice(0, adminCheckLimit);
+  // Recent answers from Jira's permission check are reused, so a wall page does not re-check everyone.
+  const fresh = new Map(
+    cachedChecks
+      .filter((c) => c.permission === ADMINISTER && c.checkedAt && new Date(takenAt).getTime() - new Date(c.checkedAt).getTime() < cacheTtlMs)
+      .map((c) => [c.accountId, c]),
+  );
+  const toCheck = candidates.filter((id) => !fresh.has(id));
   // One permission check per account, ten at a time, to stay well inside an interactive call's time limit.
-  const globalChecks = [];
-  for (let i = 0; i < candidates.length; i += CHECK_BATCH) {
-    const batch = candidates.slice(i, i + CHECK_BATCH);
+  const globalChecks = candidates.filter((id) => fresh.has(id)).map((id) => fresh.get(id));
+  for (let i = 0; i < toCheck.length; i += CHECK_BATCH) {
+    const batch = toCheck.slice(i, i + CHECK_BATCH);
     const answers = await Promise.all(
       batch.map((accountId) =>
         jira
@@ -196,7 +203,7 @@ export async function scanProjects(jira, { projectKeys, takenAt, extraAccountIds
     globalChecks,
     jiraBrowse,
     problems,
-    adminCheck: { checked: candidates.length, complete: checkedAll },
+    adminCheck: { checked: candidates.length, fromCache: candidates.length - toCheck.length, complete: checkedAll },
   };
 }
 

@@ -28,6 +28,8 @@ Wall runs entirely on Atlassian's Forge platform and makes no outbound calls. Bu
    - **Ledger:** every crossing and every record, with the chain verified and checked against the last head Wall saved.
 4. **The live moment:** in a project whose scheme grants Browse only through roles, open **Project settings > People**, add yourself to a role, then click **Check now** in Wall. The Drift tab shows you as an unrecorded crossing: "*You* added themselves to role … on … UTC".
 
+If Jira opens its onboarding page ("What kind of work do you do?") when you follow a work item link, open the project from **Projects** or its board instead.
+
 **Remove:** **Delete this wall** at the bottom of a wall's page removes the wall and its whole ledger; Jira access does not change.
 
 ## Status

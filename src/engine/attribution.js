@@ -341,6 +341,14 @@ export function attributeCrossing(person, changes, { project, schemeId, until, s
   };
 }
 
+/** The end of the sentence: how the change leads into the project, unless the change already says so. */
+function routeTail(change, route) {
+  if (change.kind === ChangeKind.GROUP_MEMBER_ADDED && route.kind === 'role-group') return `, which is in role "${route.roleName}"`;
+  if (change.kind === ChangeKind.GROUP_MEMBER_ADDED && route.kind === 'group') return '';
+  if (change.kind === ChangeKind.ROLE_ACTORS_CHANGED || change.kind === ChangeKind.PROJECT_LEAD_CHANGED) return '';
+  return `, which gives access through ${describeRoute(route)}`;
+}
+
 function sentenceFor(actorName, personName, self, { change, route, confidence }) {
   const when = `on ${String(change.at).slice(0, 16).replace('T', ' ')} UTC`;
   if (!actorName) {
@@ -348,7 +356,7 @@ function sentenceFor(actorName, personName, self, { change, route, confidence })
       change.kind === ChangeKind.GROUP_MEMBER_ADDED
         ? `${personName} was added to group "${route.groupName}"`
         : 'A change was made';
-    return `${what} ${when} outside Jira (for example in Atlassian Administration), which gives access through ${describeRoute(route)}. Jira's audit log does not name who made it; the organization audit log does.`;
+    return `${what} ${when} outside Jira (for example in Atlassian Administration)${routeTail(change, route)}. Jira's audit log does not name who made it; the organization audit log does.`;
   }
   const who = self ? 'themselves' : personName;
   let what;
@@ -380,5 +388,5 @@ function sentenceFor(actorName, personName, self, { change, route, confidence })
       what = `${actorName} made a change`;
   }
   const hedge = confidence === 'partial' ? ' (the record does not name the person; this is the closest matching change)' : '';
-  return `${what} ${when}, which gives access through ${describeRoute(route)}${hedge}.`;
+  return `${what} ${when}${routeTail(change, route)}${hedge}.`;
 }

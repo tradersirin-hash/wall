@@ -54,7 +54,7 @@ test('a self-admission through a group is attributed exactly', () => {
   assert.equal(result.auditRecordId, '2001');
   assert.equal(
     result.sentence,
-    'Ada added themselves to group "falcon-deal-team" on 2026-12-02 10:15 UTC, which gives access through group "falcon-deal-team".',
+    'Ada added themselves to group "falcon-deal-team" on 2026-12-02 10:15 UTC.',
   );
 });
 
@@ -110,7 +110,7 @@ test('a change made in Atlassian Administration is timed but nobody is named', (
   assert.equal(result.selfAdmitted, false);
   assert.equal(
     result.sentence,
-    'Ada was added to group "falcon-deal-team" on 2026-12-02 10:15 UTC outside Jira (for example in Atlassian Administration), which gives access through group "falcon-deal-team". Jira\'s audit log does not name who made it; the organization audit log does.',
+    'Ada was added to group "falcon-deal-team" on 2026-12-02 10:15 UTC outside Jira (for example in Atlassian Administration). Jira\'s audit log does not name who made it; the organization audit log does.',
   );
   const jiraAuthor = normaliseAuditRecords([{ ...auditRecords()[0], authorAccountId: 'JIRA' }], after)[0];
   assert.equal(jiraAuthor.actorAccountId, null);

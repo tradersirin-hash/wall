@@ -47,7 +47,7 @@ const App = () => {
   return (
     <Stack space="space.150">
       <Inline space="space.100" alignBlock="center">
-        <Strong>{state.codeName ? `${state.codeName} · ` : ''}{state.projectKey} is behind a wall</Strong>
+        <Strong>{state.projectKey}{state.codeName ? ` · ${state.codeName}` : ''} is behind a wall</Strong>
         {c?.acknowledgedAt ? <Lozenge appearance="success">Acknowledged</Lozenge> : null}
       </Inline>
       {!c ? (

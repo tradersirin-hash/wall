@@ -26,7 +26,7 @@ test('a scan builds a snapshot the engine can use', async () => {
   assert.equal(snapshot.users.find((u) => u.accountId === 'u-hal').active, false);
   assert.equal(snapshot.users.find((u) => u.accountId === 'u-wall').accountType, 'app');
   assert.deepEqual(snapshot.globalChecks.filter((c) => c.has).map((c) => c.accountId), ['u-ada'], 'found through an admin-named group');
-  assert.deepEqual(snapshot.adminCheck, { checked: 8, complete: true });
+  assert.deepEqual(snapshot.adminCheck, { checked: 8, fromCache: 0, complete: true });
   assert.ok(!fake.calls.some((c) => c.includes('/role/10001')), 'roles that grant neither Browse nor Administer projects are not read');
 
   const tiers = wallTiers(snapshot, 'FALCON');
@@ -63,4 +63,16 @@ test('a missing project fails the scan with the status', async () => {
     scanProjects(createJira(fakeJira().request), { projectKeys: ['NOPE'], takenAt }),
     (error) => error instanceof JiraError && error.status === 404,
   );
+});
+
+test('recent admin checks are reused instead of asking Jira again', async () => {
+  const fake = fakeJira();
+  const cachedChecks = [
+    { accountId: 'u-ada', permission: 'ADMINISTER', has: true, checkedAt: '2026-11-23T08:00:00.000Z' },
+    { accountId: 'u-bea', permission: 'ADMINISTER', has: false, checkedAt: '2026-11-22T08:00:00.000Z' },
+  ];
+  const snapshot = await scanProjects(createJira(fake.request), { projectKeys: ['FALCON'], takenAt, cachedChecks });
+  assert.equal(snapshot.adminCheck.fromCache, 1, 'only the check from the last six hours is reused');
+  assert.equal(fake.calls.filter((c) => c === 'POST /rest/api/3/permissions/check').length, snapshot.adminCheck.checked - 1);
+  assert.ok(snapshot.globalChecks.some((c) => c.accountId === 'u-ada' && c.has));
 });

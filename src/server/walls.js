@@ -34,6 +34,7 @@ export class WallError extends Error {
 }
 
 const MINUTE = 60 * 1000;
+const ADMIN_CHECKS = 'admin-checks';
 
 /**
  * The statement a person acknowledges when they are brought over a wall (after MAR
@@ -92,7 +93,13 @@ function viewTiers(tiers) {
 export function createWallService({ jira, store, now, appAccountId = async () => null }) {
   async function scan(projectKey, by) {
     const extra = [by, await appAccountId()].filter(Boolean);
-    const snapshot = await scanProjects(jira, { projectKeys: [projectKey], takenAt: now(), extraAccountIds: extra });
+    const cache = await store.getSettings(ADMIN_CHECKS);
+    const snapshot = await scanProjects(jira, { projectKeys: [projectKey], takenAt: now(), extraAccountIds: extra, cachedChecks: cache.checks ?? [] });
+    if (snapshot.adminCheck.fromCache < snapshot.adminCheck.checked) {
+      const merged = new Map((cache.checks ?? []).map((c) => [c.accountId, c]));
+      for (const check of snapshot.globalChecks) merged.set(check.accountId, check);
+      await store.setSettings(ADMIN_CHECKS, { checks: [...merged.values()].slice(-500) });
+    }
     return { snapshot, tiers: wallTiers(snapshot, projectKey) };
   }
 
