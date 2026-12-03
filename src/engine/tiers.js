@@ -45,7 +45,11 @@ export function describePower(power) {
 function browseContainers(index, project, scheme) {
   const roleIds = new Set();
   const groupIds = new Set();
+  const adminRoleIds = new Set();
   for (const grant of scheme.grants) {
+    if (grant.permission === ADMINISTER_PROJECTS && grant.holder.type === HolderType.PROJECT_ROLE) {
+      adminRoleIds.add(String(grant.holder.value ?? grant.holder.parameter));
+    }
     if (grant.permission !== BROWSE) continue;
     const param = grant.holder.value ?? grant.holder.parameter;
     if (grant.holder.type === HolderType.PROJECT_ROLE) {
@@ -61,7 +65,7 @@ function browseContainers(index, project, scheme) {
     }
   }
   return {
-    roles: [...roleIds].sort().map((id) => ({ roleId: id, roleName: index.roles.get(id)?.name ?? id })),
+    roles: [...roleIds].sort().map((id) => ({ roleId: id, roleName: index.roles.get(id)?.name ?? id, administers: adminRoleIds.has(id) })),
     groups: [...groupIds].sort().map((id) => ({ groupId: id, groupName: resolveGroup(index, id)?.name ?? id })),
   };
 }

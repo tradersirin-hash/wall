@@ -4,6 +4,7 @@
 const user = (accountId, displayName, extra = {}) => ({ accountId, displayName, active: true, accountType: 'atlassian', ...extra });
 
 export const USERS = {
+  'u-kim': { accountId: 'u-kim', displayName: 'Kim', active: true, accountType: 'atlassian' },
   'u-ada': user('u-ada', 'Ada'),
   'u-bea': user('u-bea', 'Bea'),
   'u-dan': user('u-dan', 'Dan'),
@@ -128,6 +129,23 @@ export function fakeJira({ admins = ADMINS, routes = ROUTES, failures = {} } = {
     if (key === 'POST /rest/api/3/permissions/check') {
       const { accountId } = JSON.parse(init.body);
       return response(200, { globalPermissions: admins.has(accountId) ? ['ADMINISTER'] : [], projectPermissions: [] });
+    }
+    // Project role writes change the role the scan reads next.
+    const roleAdd = key.match(/^POST \/rest\/api\/3\/project\/(\w+)\/role\/(\d+)$/);
+    if (roleAdd) {
+      const role = routes[`GET /rest/api/3/project/${roleAdd[1]}/role/${roleAdd[2]}?excludeInactiveUsers=false`];
+      if (!role) return response(404, { errorMessages: ['no such role'] });
+      for (const id of JSON.parse(init.body).user ?? []) {
+        role.actors.push({ id: role.actors.length + 100, displayName: USERS[id]?.displayName ?? id, type: 'atlassian-user-role-actor', actorUser: { accountId: id } });
+      }
+      return response(200, role);
+    }
+    const roleDel = key.match(/^DELETE \/rest\/api\/3\/project\/(\w+)\/role\/(\d+)\?user=(.+)$/);
+    if (roleDel) {
+      const role = routes[`GET /rest/api/3/project/${roleDel[1]}/role/${roleDel[2]}?excludeInactiveUsers=false`];
+      const accountId = decodeURIComponent(roleDel[3]);
+      role.actors = role.actors.filter((a) => a.actorUser?.accountId !== accountId);
+      return response(204);
     }
     if (key in routes) return response(200, routes[key]);
     // Keys ending in "*" match by prefix (for paths that carry times).

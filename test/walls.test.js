@@ -95,9 +95,9 @@ test('an admin who adds themselves is flagged, named, and written into the ledge
   assert.equal(view.audit.keysMapped, 1);
 
   const first = await service.checkWalls();
-  assert.deepEqual(first, [{ wallId: '10400', status: 'drift', flagged: 1 }]);
+  assert.deepEqual(first, [{ wallId: '10400', status: 'drift', flagged: 1, expired: 0 }]);
   const second = await service.checkWalls();
-  assert.deepEqual(second, [{ wallId: '10400', status: 'drift', flagged: 0 }], 'flagged once');
+  assert.deepEqual(second, [{ wallId: '10400', status: 'drift', flagged: 0, expired: 0 }], 'flagged once');
   const ledger = await store.readLedger('10400');
   const flag = ledger.find((r) => r.type === RecordType.DRIFT_FLAGGED);
   assert.equal(flag.by, 'u-wall');

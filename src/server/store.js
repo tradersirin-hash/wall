@@ -12,6 +12,7 @@ export class ConflictError extends Error {
 }
 
 const anchorKey = (wallId) => `wall-anchor:${wallId}`;
+const settingsKey = (wallId) => `wall-settings:${wallId}`;
 
 function wallFromRow(row) {
   return {
@@ -81,6 +82,13 @@ export function createSqlStore({ exec, kv }) {
       await exec('DELETE FROM scans WHERE wall_id = ?', [id]);
       await exec('DELETE FROM walls WHERE wall_id = ?', [id]);
       await kv.delete(anchorKey(id));
+      await kv.delete(settingsKey(id));
+    },
+    async getSettings(wallId) {
+      return (await kv.get(settingsKey(wallId))) ?? {};
+    },
+    async setSettings(wallId, settings) {
+      await kv.set(settingsKey(wallId), settings);
     },
     async saveScan({ wallId, takenAt, scanHash, wallHash, summary }) {
       await exec('INSERT INTO scans (wall_id, taken_at, scan_hash, wall_hash, summary) VALUES (?, ?, ?, ?, ?)', [
@@ -105,6 +113,7 @@ export function createMemoryStore() {
   const ledgers = new Map();
   const anchors = new Map();
   const scans = new Map();
+  const settings = new Map();
   return {
     async listWalls() {
       return [...walls.values()].sort((a, b) => a.raisedAt.localeCompare(b.raisedAt)).map((w) => ({ ...w }));
@@ -140,6 +149,13 @@ export function createMemoryStore() {
       ledgers.delete(id);
       scans.delete(id);
       anchors.delete(id);
+      settings.delete(id);
+    },
+    async getSettings(wallId) {
+      return { ...(settings.get(String(wallId)) ?? {}) };
+    },
+    async setSettings(wallId, value) {
+      settings.set(String(wallId), { ...value });
     },
     async saveScan(scan) {
       const list = scans.get(String(scan.wallId)) ?? [];

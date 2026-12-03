@@ -2,15 +2,19 @@
 // Everything Jira- or storage-specific is injected (see index.js), so this runs in tests.
 
 import {
+  RecordType,
   appendRecord,
   buildCertificate,
   crossingStatus,
   describeRoute,
   driftFlagInputs,
   driftReport,
+  isoTime,
   ledgerState,
   raiseWallInputs,
+  recordDriftInput,
   snapshotHash,
+  statementHash,
   verifyChain,
   wallStateHash,
   wallTiers,
@@ -30,6 +34,34 @@ export class WallError extends Error {
 
 const MINUTE = 60 * 1000;
 
+/**
+ * The statement a person acknowledges when they are brought over a wall (after MAR
+ * Article 18(2)). Its SHA-256 goes into the ledger, so the exact words are provable.
+ */
+export function acknowledgementStatement(subject) {
+  return (
+    `I acknowledge that I have been given access to inside information: ${subject}. ` +
+    'I understand the legal and regulatory duties this entails, including not dealing on it and not disclosing it ' +
+    'except as my work requires, and I am aware of the sanctions for insider dealing and unlawful disclosure of inside information.'
+  );
+}
+
+/** A date ("2027-01-31") or a time, as the end of that day in UTC when only a date is given. */
+function expiryTime(value) {
+  if (value == null || value === '') return undefined;
+  const text = String(value).trim();
+  return isoTime(/^\d{4}-\d{2}-\d{2}$/.test(text) ? `${text}T23:59:00Z` : text);
+}
+
+/**
+ * Project roles that grant Browse and that Wall may add people to: not the add-ons
+ * role, and never a role that also grants Administer projects (bringing someone over
+ * the wall must not make them able to change who sees it).
+ */
+function usableRoles(tiers) {
+  return (tiers.containers?.roles ?? []).filter((r) => !r.administers && !/addons/i.test(r.roleName ?? '')).map(({ roleId, roleName }) => ({ roleId, roleName }));
+}
+
 function person(snapshot, accountId) {
   const user = snapshot.users.find((u) => u.accountId === accountId);
   return { accountId, displayName: user?.displayName ?? accountId, active: user?.active !== false, accountType: user?.accountType ?? 'atlassian' };
@@ -48,6 +80,7 @@ function viewTiers(tiers) {
     conditional: tiers.conditional,
     canSee: tiers.canSee.map(({ paths, ...rest }) => ({ ...rest, routeText: rest.routes.map(describeRoute) })),
     canChange: tiers.canChange.map((p) => ({ ...p, powers: p.powers.map(({ paths, ...rest }) => rest) })),
+    roles: usableRoles(tiers),
   };
 }
 
@@ -87,6 +120,35 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
     } catch (error) {
       return { changes: [], snapshot, read: 0, total: null, keysMapped: 0, error: { status: error.status ?? null, message: error.message } };
     }
+  }
+
+  async function loadWall(wallId) {
+    const wall = await store.getWall(wallId);
+    if (!wall) throw new WallError('no-wall', `No wall ${wallId}.`);
+    return wall;
+  }
+
+  async function chosenRole(wall, tiers) {
+    const settings = await store.getSettings(wall.wallId);
+    const roles = usableRoles(tiers);
+    return { roles, role: roles.find((r) => r.roleId === settings.crossingRoleId) ?? roles[0] ?? null };
+  }
+
+  async function roleHas(projectKey, roleId, accountId) {
+    const role = await jira.get(path`/rest/api/3/project/${projectKey}/role/${roleId}?excludeInactiveUsers=${'false'}`);
+    return (role?.actors ?? []).some((a) => a.actorUser?.accountId === accountId);
+  }
+
+  async function addToRole(projectKey, roleId, accountId) {
+    if (await roleHas(projectKey, roleId, accountId)) return false;
+    await jira.post(path`/rest/api/3/project/${projectKey}/role/${roleId}`, { user: [accountId] });
+    return true;
+  }
+
+  async function removeFromRole(projectKey, roleId, accountId) {
+    if (!(await roleHas(projectKey, roleId, accountId))) return false;
+    await jira.del(path`/rest/api/3/project/${projectKey}/role/${roleId}?user=${accountId}`);
+    return true;
   }
 
   return {
@@ -178,7 +240,138 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
         adminCheck: snapshot.adminCheck,
         certificate,
         appAccountId: app,
+        crossingRole: tiers.analysable ? (await chosenRole(wall, tiers)).role : null,
+        statement: acknowledgementStatement(wall.subject),
       };
+    },
+
+    /** Choose the project role Wall adds people to when it grants a crossing. */
+    async setCrossingRole(wallId, { roleId, by }) {
+      if (!by) throw new WallError('no-user', 'Settings are changed by a signed-in person.');
+      const wall = await loadWall(wallId);
+      const { tiers } = await scan(wall.projectKey, by);
+      const role = usableRoles(tiers).find((r) => r.roleId === String(roleId));
+      if (!role) throw new WallError('bad-role', 'Choose a project role that grants Browse projects in this project.');
+      await store.setSettings(wall.wallId, { ...(await store.getSettings(wall.wallId)), crossingRoleId: role.roleId });
+      return role;
+    },
+
+    /**
+     * Bring a person over the wall: Wall adds them to the crossing role as the app and
+     * records the crossing, approved by the signed-in admin. Nobody approves their own.
+     */
+    async grantCrossing(wallId, { accountId, reason, fn, expiresAt, by, requestedBy }) {
+      if (!by) throw new WallError('no-user', 'A crossing is approved by a signed-in person.');
+      if (!accountId) throw new WallError('no-person', 'Choose the person to bring over the wall.');
+      if (accountId === by) throw new WallError('self-approval', 'You cannot approve your own crossing. Ask another admin to approve it.');
+      const wall = await loadWall(wallId);
+      if (wall.status !== 'raised') throw new WallError('wall-lowered', 'This wall is no longer raised.');
+      const records = await store.readLedger(wall.wallId);
+      if (ledgerState(records).openByAccount.has(accountId)) throw new WallError('already-open', 'This person already has an open crossing.');
+      const { tiers } = await scan(wall.projectKey, by);
+      const { role } = await chosenRole(wall, tiers);
+      if (!role) {
+        throw new WallError('no-role', "No project role grants Browse projects in this project's permission scheme, so Wall has no role to add people to. Grant Browse projects to a project role first.");
+      }
+      const input = {
+        type: RecordType.CROSSING_GRANTED,
+        by,
+        at: now(),
+        data: {
+          accountId,
+          route: { kind: 'role', roleId: role.roleId, roleName: role.roleName },
+          reason,
+          function: fn || undefined,
+          approverAccountId: by,
+          requestedBy: requestedBy || by,
+          expiresAt: expiryTime(expiresAt),
+        },
+      };
+      appendRecord(records, input); // validate before touching Jira
+      const added = await addToRole(wall.projectKey, role.roleId, accountId);
+      try {
+        const record = await append(records, input);
+        return { crossingId: record.data.crossingId, role, addedToRole: added };
+      } catch (error) {
+        if (added) await removeFromRole(wall.projectKey, role.roleId, accountId).catch(() => {});
+        throw error;
+      }
+    },
+
+    /** End a crossing: remove the person from Wall's role (when that was the route) and record the end. */
+    async endCrossing(wallId, { crossingId, by, cause = 'removed', note }) {
+      if (!by) throw new WallError('no-user', 'A crossing is ended by a signed-in person.');
+      const wall = await loadWall(wallId);
+      const records = await store.readLedger(wall.wallId);
+      const crossing = ledgerState(records).byId.get(crossingId);
+      if (!crossing || crossing.endedAt) throw new WallError('not-open', 'This crossing is not open.');
+      appendRecord(records, { type: RecordType.CROSSING_ENDED, by, at: now(), data: { crossingId, cause, note } });
+      let removed = false;
+      if (crossing.route.kind === 'role' && crossing.route.roleId) {
+        removed = await removeFromRole(wall.projectKey, crossing.route.roleId, crossing.accountId);
+      }
+      await append(records, { type: RecordType.CROSSING_ENDED, by, at: now(), data: { crossingId, cause, note } });
+      return { crossingId, removedFromRole: removed, route: crossing.route };
+    },
+
+    /** Record an unrecorded crossing after the fact, from the drift list. */
+    async recordCrossing(wallId, { accountId, reason, fn, expiresAt, by }) {
+      if (!by) throw new WallError('no-user', 'A crossing is recorded by a signed-in person.');
+      if (accountId === by) throw new WallError('self-approval', 'You cannot record your own crossing. Ask another admin to record it.');
+      const wall = await loadWall(wallId);
+      const records = await store.readLedger(wall.wallId);
+      const { snapshot, tiers } = await scan(wall.projectKey, by);
+      const audit = await auditFor(wall, snapshot);
+      const app = await appAccountId();
+      const drift = driftReport({ tiers, records, at: now(), changes: audit.changes, snapshot: audit.snapshot, ignoreAccountIds: app ? [app] : [] });
+      const entry = drift.unrecorded.find((u) => u.accountId === accountId);
+      if (!entry) throw new WallError('not-unrecorded', 'This person has no unrecorded access to record.');
+      const input = recordDriftInput(entry, { by, at: now(), reason, approverAccountId: by, expiresAt: expiryTime(expiresAt), fn: fn || undefined });
+      const record = await append(records, input);
+      return { crossingId: record.data.crossingId, obtainedAt: record.data.obtainedAt, attributed: Boolean(entry.attribution?.found) };
+    },
+
+    /** What the acknowledgement panel shows to the signed-in person, about themselves only. */
+    async panelState({ projectId, by }) {
+      const wall = await store.getWall(projectId);
+      if (!wall || wall.status !== 'raised') return { walled: false };
+      const state = ledgerState(await store.readLedger(wall.wallId));
+      const crossing = state.openByAccount.get(by) ?? null;
+      return {
+        walled: true,
+        projectKey: wall.projectKey,
+        codeName: wall.codeName,
+        subject: wall.subject,
+        statement: acknowledgementStatement(wall.subject),
+        crossing: crossing
+          ? {
+              crossingId: crossing.crossingId,
+              status: crossingStatus(crossing, now()),
+              reason: crossing.reason,
+              obtainedAt: crossing.obtainedAt,
+              expiresAt: crossing.expiresAt,
+              acknowledgedAt: crossing.acknowledgedAt,
+            }
+          : null,
+      };
+    },
+
+    /** The signed-in person acknowledges their duties for their own open crossing. */
+    async acknowledge({ projectId, by }) {
+      if (!by) throw new WallError('no-user', 'Only a signed-in person can acknowledge.');
+      const wall = await store.getWall(projectId);
+      if (!wall) throw new WallError('no-wall', 'This project has no wall.');
+      const records = await store.readLedger(wall.wallId);
+      const crossing = ledgerState(records).openByAccount.get(by);
+      if (!crossing) throw new WallError('no-crossing', 'You have no recorded crossing for this project.');
+      if (crossing.acknowledgedAt) return { crossingId: crossing.crossingId, acknowledgedAt: crossing.acknowledgedAt };
+      const record = await append(records, {
+        type: RecordType.CROSSING_ACKNOWLEDGED,
+        by,
+        at: now(),
+        data: { crossingId: crossing.crossingId, statementHash: statementHash(acknowledgementStatement(wall.subject)) },
+      });
+      return { crossingId: crossing.crossingId, acknowledgedAt: record.data.acknowledgedAt };
     },
 
     /**
@@ -205,6 +398,14 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
         if (wall.status !== 'raised') continue;
         try {
           const records = await store.readLedger(wall.wallId);
+          // Crossings granted through a role end themselves when they expire.
+          let expired = 0;
+          for (const crossing of ledgerState(records).crossings) {
+            if (crossing.endedAt || crossingStatus(crossing, now()) !== 'expired' || crossing.route.kind !== 'role' || !crossing.route.roleId) continue;
+            await removeFromRole(wall.projectKey, crossing.route.roleId, crossing.accountId);
+            await append(records, { type: RecordType.CROSSING_ENDED, by: app ?? 'wall', at: now(), data: { crossingId: crossing.crossingId, cause: 'expired', endedAt: crossing.expiresAt } });
+            expired += 1;
+          }
           const { snapshot, tiers } = await scan(wall.projectKey, null);
           if (!tiers.analysable) {
             results.push({ wallId: wall.wallId, skipped: tiers.reason });
@@ -217,7 +418,7 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
           for (const input of flags) await append(records, input);
           await store.saveScan({ wallId: wall.wallId, takenAt: snapshot.takenAt, scanHash: snapshotHash(snapshot), wallHash: wallStateHash(tiers), summary: { counts: tiers.counts, drift: drift.summary } });
           await store.updateWall(wall.wallId, { status: wall.status, updatedAt: at });
-          results.push({ wallId: wall.wallId, status: drift.status, flagged: flags.length });
+          results.push({ wallId: wall.wallId, status: drift.status, flagged: flags.length, expired });
         } catch (error) {
           results.push({ wallId: wall.wallId, error: error.message });
         }
