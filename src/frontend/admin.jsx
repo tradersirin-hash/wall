@@ -911,7 +911,7 @@ function LabCard({ onOpen, onChanged }) {
           </Text>
         ) : (
           <Text>
-            The Lab creates "Project Falcon (Wall Lab)": a company-managed project with its own permission scheme and role, a few sample work items, and a wall with three weeks of sample history (people on this site play the current insiders; named personas fill the past). You can administer it but not see it, so you can test the moment an admin lets themselves in. One click removes everything it created.
+            The Lab creates "Project Falcon (Wall Lab)": a company-managed project with its own permission scheme and role, a few sample work items, and a wall with three weeks of sample history (people on this site play the current insiders; named personas fill the past). You can administer it but not see it, so you can test the moment an admin lets themselves in. On a site where you are the only person, the history is all personas and nobody is inside yet: add yourself on the People screen to see Wall catch it. One click removes everything it created.
           </Text>
         )}
         {note}

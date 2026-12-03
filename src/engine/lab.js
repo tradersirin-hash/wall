@@ -69,14 +69,17 @@ export function labScenario({ now, adminAccountId, people }) {
   ack(p1.accountId, x1, ago(20 * DAY - 3 * HOUR));
   end(x1, ago(6 * DAY), 'removed');
 
-  // A: deal lead, active and acknowledged.
-  const lead = a ?? PERSONAS[1];
-  const xa = grant(lead.accountId, role, 'Leads the transaction team.', 'Head of corporate development', ago(19 * DAY), ahead(40 * DAY));
-  ack(lead.accountId, xa, ago(19 * DAY - 2 * HOUR));
-  if (a) roleMembers.push(a.accountId);
-  else {
-    personas.push(PERSONAS[1]);
-    end(xa, ago(2 * DAY), 'removed');
+  // A: deal lead, active and acknowledged; on a site without other people, a valuation adviser who has left.
+  if (a) {
+    const xa = grant(a.accountId, role, 'Leads the transaction team.', 'Head of corporate development', ago(19 * DAY), ahead(40 * DAY));
+    ack(a.accountId, xa, ago(19 * DAY - 2 * HOUR));
+    roleMembers.push(a.accountId);
+  } else {
+    const p2 = PERSONAS[1];
+    personas.push(p2);
+    const x2 = grant(p2.accountId, role, 'Built the first valuation model.', 'Valuation adviser', ago(19 * DAY));
+    ack(p2.accountId, x2, ago(19 * DAY - 2 * HOUR));
+    end(x2, ago(2 * DAY), 'removed');
   }
 
   // B: analyst whose crossing expired yesterday. Wall's hourly check ends it and removes the access.

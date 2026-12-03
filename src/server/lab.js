@@ -102,7 +102,6 @@ export function createLabService({ jira, adminJira, store, now }) {
     await save();
     const warnings = [];
     const admins = byName('Administrators');
-    const addons = byName('atlassian-addons-project-access');
     const grant = async (role, permission) => {
       try {
         await adminJira.post(path`/rest/api/3/permissionscheme/${lab.schemeId}/permission`, { holder: { type: 'projectRole', parameter: String(role.id) }, permission });
@@ -111,10 +110,8 @@ export function createLabService({ jira, adminJira, store, now }) {
         warnings.push(`Grant ${permission} to ${role.name} was refused (${error.detail || error.status}).`);
       }
     };
-    for (const permission of WORK_PERMISSIONS) {
-      await grant(labRole, permission);
-      if (addons) await grant(addons, permission);
-    }
+    // Apps keep access without a grant here: Jira gives its add-ons role access to every scheme.
+    for (const permission of WORK_PERMISSIONS) await grant(labRole, permission);
     if (admins) await grant(admins, 'ADMINISTER_PROJECTS');
 
     const key = await freeKey();
@@ -125,6 +122,7 @@ export function createLabService({ jira, adminJira, store, now }) {
       projectTypeKey: 'software',
       projectTemplateKey: TEMPLATE,
       leadAccountId: by,
+      assigneeType: 'UNASSIGNED',
       description: plan.project.description,
       permissionScheme: Number(lab.schemeId),
     });
@@ -144,12 +142,17 @@ export function createLabService({ jira, adminJira, store, now }) {
     }
     for (const [i, summary] of SAMPLE_ITEMS.entries()) {
       const assignee = scenario.role.members[i % Math.max(scenario.role.members.length, 1)];
+      const fields = { project: { id: lab.projectId }, summary, issuetype: { name: 'Task' } };
       try {
-        await jira.post('/rest/api/3/issue', {
-          fields: { project: { id: lab.projectId }, summary, issuetype: { name: 'Task' }, ...(assignee ? { assignee: { accountId: assignee } } : {}) },
-        });
+        await jira.post('/rest/api/3/issue', { fields: assignee ? { ...fields, assignee: { accountId: assignee } } : fields });
       } catch (error) {
-        warnings.push(`Could not create the sample work item "${summary}" (${error.detail || error.status}).`);
+        // An assignee the site will not accept should not cost the sample item: create it unassigned.
+        try {
+          if (!assignee) throw error;
+          await jira.post('/rest/api/3/issue', { fields });
+        } catch (second) {
+          warnings.push(`Could not create the sample work item "${summary}" (${second.detail || second.status}).`);
+        }
       }
     }
 

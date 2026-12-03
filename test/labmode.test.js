@@ -59,7 +59,7 @@ test('the scheme lets only the Lab role (and apps) see the project; Administrato
   });
   await spy.create({ by: 'u-eli' });
   const browse = captured.filter((g) => g.permission === 'BROWSE_PROJECTS').map((g) => g.holder.parameter).sort();
-  assert.deepEqual(browse, ['10003', '10500']);
+  assert.deepEqual(browse, ['10500'], 'only the Lab role; Jira gives apps access to every scheme itself');
   assert.deepEqual(captured.filter((g) => g.permission === 'ADMINISTER_PROJECTS').map((g) => g.holder.parameter), ['10002']);
   assert.deepEqual(captured[0].holder, { type: 'projectRole', parameter: '10500' });
 });
@@ -88,4 +88,17 @@ test('teardown removes the wall, the project, the scheme and the role it created
   assert.equal(await lab.state(), null);
   assert.ok(fake.calls.includes('DELETE /rest/api/3/role/10500'));
   await assert.rejects(lab.teardown({ by: 'u-eli' }), (e) => e.code === 'no-lab');
+});
+
+test('on a site with only the admin, the Lab still gets its sample items and a coherent history', async () => {
+  const { routes, fake, store, lab } = site();
+  routes['GET /rest/api/3/users/search?maxResults=100'] = [USERS['u-eli'], USERS['u-wall']];
+  const result = await lab.create({ by: 'u-eli' });
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.people, 0);
+  assert.equal(fake.calls.filter((c) => c === 'POST /rest/api/3/issue').length, 4, 'all four sample items');
+  const grants = (await store.readLedger('20001')).filter((r) => r.type === RecordType.CROSSING_GRANTED);
+  const adviser = grants.find((r) => r.data.accountId === 'wall-lab-persona-2');
+  assert.equal(adviser.data.function, 'Valuation adviser');
+  assert.equal(adviser.data.reason, 'Built the first valuation model.');
 });
