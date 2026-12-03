@@ -28,6 +28,7 @@ Wall runs entirely on Atlassian's Forge platform and makes no outbound calls. Bu
    - **Who can change it:** Jira admins, project admins, and the parts no app can see (organization admins, group managers). The amber box names admins who could let themselves in.
    - **Drift:** people who can see the project without a recorded crossing, each with the change that let them in and who made it.
    - **Ledger:** every crossing and every record, with the chain verified and checked against the last head Wall saved.
+   - **Bring someone over**, **Engagement** and **Export**: grant a crossing, see who actually works in the project (Teamwork Graph), and prepare the insider list.
 4. **The live moment:** in a project whose scheme grants Browse only through roles, open **Project settings > People**, add yourself to a role, then click **Check now** in Wall. The Drift tab shows you as an unrecorded crossing: "*You* added themselves to role … on … UTC".
 
 If Jira opens its onboarding page ("What kind of work do you do?") when you follow a work item link, open the project from **Projects** or its board instead.
@@ -46,7 +47,7 @@ Wall answers Jira admins only, in the app, in Rovo and over MCP.
 
 Working now: raising a wall, both tiers, the ledger with verification, drift with audit-log attribution, the hourly check (flags drift into the ledger, ends expired crossings), bringing people over the wall and ending crossings, recording a crossing after the fact, acknowledgement in the work item panel, Lab mode, the Rovo agent with its actions and skill, the MCP tools, and deleting a wall.
 
-Coming next: Teamwork Graph engagement evidence and the insider-list export view.
+Also on each wall: **Engagement**, read from the Teamwork Graph as you (work assigned to and reported by each insider in the project, and their teams, marked Observed), and **Export**, the insider list laid out after Annex I, Template 1 of Implementing Regulation (EU) 2026/1291 plus the evidence file, ready to copy into CSV files.
 
 ## Privacy and terms
 

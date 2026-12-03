@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import ForgeReconciler, {
   Box,
   Button,
+  CodeBlock,
   DatePicker,
   DynamicTable,
   EmptyState,
@@ -411,6 +412,101 @@ function EndCrossing({ crossing, onAsk }) {
   return <Button spacing="compact" onClick={() => onAsk(crossing)}>End</Button>;
 }
 
+function Engagement({ view }) {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const load = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setData(await call('engagement', { wallId: view.wall.wallId }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rows = (data?.people ?? []).map((p) => [
+    <Text>{p.displayName}</Text>,
+    <Text>{p.assigned.length ? p.assigned.join(', ') : '-'}</Text>,
+    <Text>{p.reported.length ? p.reported.join(', ') : '-'}</Text>,
+    <Text>{p.teams.length ? p.teams.slice(0, 3).join(', ') + (p.teams.length > 3 ? ` +${p.teams.length - 3}` : '') : '-'}</Text>,
+  ]);
+  const t = table(['Person', 'Assigned here', 'Reported here', 'Teams'], rows);
+  return (
+    <Stack space="space.150">
+      <Text>Who actually works in {view.wall.projectKey}, as the Teamwork Graph has observed it: work assigned to and reported by each person who can see the project, and their teams. Read as you, so it shows only what you may see; new activity appears within minutes.</Text>
+      <Inline>
+        <Button isDisabled={busy} onClick={load}>{busy ? 'Reading the Teamwork Graph…' : data ? 'Read again' : 'Read engagement from the Teamwork Graph'}</Button>
+      </Inline>
+      {error ? <SectionMessage appearance="error" title="The Teamwork Graph could not be read"><Text>{error}</Text></SectionMessage> : null}
+      {data ? (
+        <Stack space="space.100">
+          {!data.callerInside ? (
+            <SectionMessage appearance="information" title="You are outside this wall">
+              <Text>The graph only shows you what you may see, so it shows nothing from this project. That is need-to-know working; an insider sees the evidence.</Text>
+            </SectionMessage>
+          ) : null}
+          <Inline space="space.100" alignBlock="center">
+            <Lozenge appearance="discovery">Observed</Lozenge>
+            <Text>
+              {n(data.active, 'person', 'people')} of {data.checked} with work here.{data.projectTeams.length ? ` Teams linked to the project: ${data.projectTeams.join(', ')}.` : ''}
+              {data.skipped ? ` ${data.skipped} more not read.` : ''}
+            </Text>
+          </Inline>
+          <DynamicTable head={t.head} rows={t.rows} />
+          {data.errors.length ? <Text>Some graph queries were refused: {data.errors.join(' ')}</Text> : null}
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
+function Export({ view }) {
+  const [data, setData] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const prepare = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      setData(await call('exportLists', { wallId: view.wall.wallId }));
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Stack space="space.150">
+      <Text>
+        The insider list is laid out after Annex I, Template 1 of Commission Implementing Regulation (EU) 2026/1291: one row per crossing, times in UTC. Names and professional phone numbers are left blank for offline entry, and the national identification number or date of birth column is always blank: Wall stores neither. The evidence file carries the ledger facts behind each row. This helps keep records; it is not legal advice.
+      </Text>
+      <Inline>
+        <Button appearance="primary" isDisabled={busy} onClick={prepare}>{busy ? 'Preparing…' : data ? 'Prepare again' : 'Prepare the export'}</Button>
+      </Inline>
+      {error ? <SectionMessage appearance="error" title="The export was not prepared"><Text>{error}</Text></SectionMessage> : null}
+      {data ? (
+        <Stack space="space.150">
+          {data.warnings.length ? (
+            <SectionMessage appearance="warning" title="Fix before sending">
+              <Stack space="space.050">
+                {data.warnings.map((w) => <Text key={w.code}>{w.message}</Text>)}
+              </Stack>
+            </SectionMessage>
+          ) : null}
+          <Text>{n(data.rows, 'row')}. Ledger head {short(data.ledgerHead?.hash)} (record {data.ledgerHead?.seq}). Copy each block into a .csv file, for example {data.fileStem}.csv.</Text>
+          <Heading as="h4" size="xsmall">Insider list</Heading>
+          <CodeBlock language="text" text={data.insiderCsv} />
+          <Heading as="h4" size="xsmall">Evidence</Heading>
+          <CodeBlock language="text" text={data.evidenceCsv} />
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
 function CanSee({ view }) {
   const byAccount = new Map(view.crossings.filter((c) => c.status !== 'ended').map((c) => [c.accountId, c]));
   const people = view.tiers.canSee.filter((p) => p.accountType !== 'app');
@@ -696,6 +792,8 @@ function WallPage({ wallId, me, onBack }) {
               <Tab>Drift</Tab>
               <Tab>Ledger</Tab>
               <Tab>Bring someone over</Tab>
+              <Tab>Engagement</Tab>
+              <Tab>Export</Tab>
             </TabList>
             <TabPanel>
               <Box padding="space.150"><CanSee view={view} /></Box>
@@ -711,6 +809,12 @@ function WallPage({ wallId, me, onBack }) {
             </TabPanel>
             <TabPanel>
               <Box padding="space.150"><BringOver view={view} me={me} onDone={load} /></Box>
+            </TabPanel>
+            <TabPanel>
+              <Box padding="space.150"><Engagement view={view} /></Box>
+            </TabPanel>
+            <TabPanel>
+              <Box padding="space.150"><Export view={view} /></Box>
             </TabPanel>
           </Tabs>
           <DeleteWall wall={view.wall} onDeleted={onBack} />

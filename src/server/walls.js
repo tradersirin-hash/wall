@@ -2,6 +2,7 @@
 // Everything Jira- or storage-specific is injected (see index.js), so this runs in tests.
 
 import {
+  INSIDER_LIST_LAYOUT,
   RecordType,
   appendRecord,
   buildCertificate,
@@ -9,6 +10,8 @@ import {
   describeRoute,
   driftFlagInputs,
   driftReport,
+  evidenceCsv,
+  insiderListCsv,
   insidersAt,
   isoTime,
   ledgerState,
@@ -21,6 +24,7 @@ import {
   wallTiers,
 } from '../engine/index.js';
 import { readAuditChanges } from './audit.js';
+import { engagement } from './graph.js';
 import { PERSONA_NAMES } from './lab.js';
 import { path } from './jira.js';
 import { compareWithJiraBrowse, scanProjects } from './scan.js';
@@ -202,6 +206,47 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
   const REQUESTS = (wallId) => `requests:${wallId}`;
 
   return {
+    /** Engagement of the people inside the wall, observed in the Teamwork Graph as the signed-in admin. */
+    async engagementFor(wallId, { request, cloudId, by }) {
+      const wall = await loadWall(wallId);
+      const { tiers } = await scan(wall.projectKey, by);
+      if (!tiers.analysable) throw new WallError('not-analysable', tiers.reason);
+      const people = tiers.canSee.filter((p) => p.accountType !== 'app').map((p) => ({ accountId: p.accountId, displayName: p.displayName }));
+      const result = await engagement({ request, cloudId, projectId: wall.wallId, projectKey: wall.projectKey, people });
+      return { ...result, callerInside: people.some((p) => p.accountId === by) };
+    },
+
+    /** The insider list (Annex I, Template 1 of Implementing Regulation (EU) 2026/1291) and the evidence file, as text. */
+    async exportLists(wallId, { by }) {
+      const view = await this.wallView(wallId, { by });
+      const records = await store.readLedger(view.wall.wallId);
+      const anchor = await store.getAnchor(view.wall.wallId);
+      const names = {};
+      for (const p of view.tiers.canSee ?? []) names[p.accountId] = p.displayName;
+      for (const c of view.crossings) {
+        names[c.accountId] = c.displayName;
+        if (c.approver) names[c.approver.accountId] = c.approver.displayName;
+      }
+      try {
+        const at = now();
+        const insider = insiderListCsv({ records, at, drift: view.drift, anchor }, { bom: false });
+        const evidence = evidenceCsv({ records, at, names, drift: view.drift, anchor }, { bom: false });
+        return {
+          layout: INSIDER_LIST_LAYOUT.source,
+          officialJournal: INSIDER_LIST_LAYOUT.officialJournal,
+          rows: insider.list.rows.length,
+          warnings: insider.list.warnings,
+          ledgerHead: insider.list.ledgerHead,
+          insiderCsv: insider.csv,
+          evidenceCsv: evidence.csv,
+          fileStem: `${view.wall.projectKey}-insider-list-${at.slice(0, 10)}`,
+        };
+      } catch (error) {
+        if (error.code === 'ledger-invalid') throw new WallError('ledger-invalid', error.message);
+        throw error;
+      }
+    },
+
     /** Who has known about a walled project, since when and why (optionally as of a time). */
     async whoKnows(projectKey, { at } = {}) {
       const wall = await wallFor(projectKey);

@@ -84,3 +84,30 @@ test('a crossing request never grants by itself; an admin approves or declines i
   assert.deepEqual(await service.decideRequest('10400', { requestId: second.requestId, approve: false, by: 'u-eli' }), { requestId: second.requestId, approved: false });
   await rejectsWith(service.decideRequest('10400', { requestId: second.requestId, approve: true, by: 'u-eli' }), 'no-request');
 });
+
+test('the export view gives the template CSV, the evidence CSV and what to fix first', async () => {
+  const { service } = await setup();
+  await service.grantCrossing('10400', { accountId: 'u-kim', reason: 'Reviews the tax structure.', fn: 'Tax adviser', by: 'u-eli' });
+  const out = await service.exportLists('10400', { by: 'u-eli' });
+  assert.match(out.layout, /2026\/1291/);
+  assert.equal(out.rows, 7);
+  assert.ok(out.insiderCsv.includes('Function and reason for being insider'));
+  assert.ok(out.insiderCsv.includes('Tax adviser. Reviews the tax structure.'));
+  assert.ok(out.evidenceCsv.includes('Ledger head SHA-256'));
+  assert.ok(out.evidenceCsv.includes(',Kim,'), 'names resolved for the evidence file');
+  assert.deepEqual(out.warnings.map((w) => w.code).sort(), ['names-missing', 'unacknowledged']);
+  assert.match(out.fileStem, /^FALCON-insider-list-2026-12-07$/);
+});
+
+test('engagement is read for the people who can see the project', async () => {
+  const { service } = await setup();
+  const asked = [];
+  const request = async (query, variables, operationName) => {
+    asked.push(`${operationName}:${variables.userId ?? variables.spaceAri}`);
+    return { data: {} };
+  };
+  const result = await service.engagementFor('10400', { request, cloudId: 'cloud-1', by: 'u-eli' });
+  assert.equal(result.callerInside, true);
+  assert.equal(result.checked, 6, 'the six people inside; apps are left out');
+  assert.ok(asked.includes('wall_spaceTeams:ari:cloud:jira:cloud-1:project/10400'));
+});

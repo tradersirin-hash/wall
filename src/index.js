@@ -85,7 +85,7 @@ const guarded = (fn) => async ({ payload, context }) => {
   try {
     await ensureSchema();
     const by = await requireAdmin(context);
-    return { data: await fn(payload ?? {}, by) };
+    return { data: await fn(payload ?? {}, by, context) };
   } catch (error) {
     return failure(error);
   }
@@ -109,6 +109,16 @@ resolver.define('labState', guarded(() => lab.state()));
 resolver.define('createLab', guarded((_p, by) => lab.create({ by })));
 resolver.define('removeLab', guarded((_p, by) => lab.teardown({ by })));
 resolver.define('listRequests', guarded((p) => service.listRequests(p.wallId)));
+resolver.define('engagement', guarded((p, by, context) =>
+  service.engagementFor(p.wallId, {
+    by,
+    cloudId: context.cloudId,
+    // The Teamwork Graph answers only as the signed-in user.
+    request: async (query, variables, operationName) =>
+      (await asUser().requestTeamworkGraph(query, variables, operationName, undefined, { 'X-Query-Context': context.installContext })).json(),
+  }),
+));
+resolver.define('exportLists', guarded((p, by) => service.exportLists(p.wallId, { by })));
 resolver.define('decideRequest', guarded((p, by) => service.decideRequest(p.wallId, { requestId: p.requestId, approve: Boolean(p.approve), by })));
 resolver.define('deleteWall', guarded(async (p, by) => {
   const result = await service.deleteWall(p.wallId, { confirmKey: p.confirmKey, by });
