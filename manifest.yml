@@ -123,7 +123,7 @@ modules:
           type: string
           required: true
           description: Why the person needs access, as it should read on an insider list.
-        function:
+        job:
           title: Function
           type: string
           required: false
