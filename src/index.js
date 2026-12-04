@@ -145,20 +145,31 @@ panel.define('panelState', forSelf((args) => service.panelState(args)));
 panel.define('acknowledge', forSelf((args) => service.acknowledge(args)));
 export const panelHandler = panel.getDefinitions();
 
+/** The Teamwork Graph as the person calling an action; null when the call carries no site. */
+function graphAsUser(context) {
+  const site = context?.installContext;
+  if (!site) return null;
+  return {
+    cloudId: String(site).split('/').pop(),
+    request: async (query, variables, operationName) =>
+      (await asUser().requestTeamworkGraph(query, variables, operationName, undefined, { 'X-Query-Context': site })).json(),
+  };
+}
+
 // Rovo actions (also exposed as MCP tools). Same rule as the admin page: Jira admins only.
 // Errors come back as plain text so the agent can say what went wrong.
 const action = (fn) => async (payload, context) => {
   try {
     await ensureSchema();
     const by = await requireAdmin(context);
-    return await fn(payload ?? {}, by);
+    return await fn(payload ?? {}, by, context);
   } catch (error) {
     return { error: failure(error).error.message };
   }
 };
 export const whoKnows = action((p) => service.whoKnows(p.projectKey, { at: p.at }));
 export const checkPerson = action((p) => service.checkPerson(p.projectKey, { person: p.person }));
-export const driftAction = action((p, by) => service.driftSummary(p.projectKey, { by }));
+export const driftAction = action((p, by, context) => service.driftSummary(p.projectKey, { by, graph: graphAsUser(context) }));
 export const requestCrossing = action((p, by) => service.requestCrossing(p.projectKey, { person: p.person, reason: p.reason, fn: p.job, until: p.until, by }));
 
 /** Scheduled trigger: check every wall and flag new unrecorded crossings. */

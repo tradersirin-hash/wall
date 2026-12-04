@@ -1,6 +1,6 @@
 # Wall privacy policy
 
-Effective 4 December 2026.
+Effective 14 December 2026.
 
 Wall is a Forge app for Jira Cloud. It keeps confidential ("walled") Jira projects walled: it shows who can see a walled project and who can change that, and it keeps a hash-chained ledger of every crossing. This policy says what data Wall handles, where it is kept, and how to remove it.
 
@@ -21,7 +21,7 @@ Wall does not store names, email addresses or phone numbers. Display names are r
 
 ## What Wall reads but does not store
 
-To work out who can see a project, Wall reads the project's permission scheme, project roles, group memberships, Jira's own list of users who can browse the project, Jira's permission check for "Administer Jira", and Jira's audit log (to say who made an access change). The Engagement view reads Atlassian's Teamwork Graph as the signed-in admin (work assigned to and reported by the people inside a wall, their teams) and does not store it.
+To work out who can see a project, Wall reads the project's permission scheme, project roles, group memberships, Jira's own list of users who can browse the project, Jira's permission check for "Administer Jira", and Jira's audit log (to say who made an access change). The Engagement view reads Atlassian's Teamwork Graph as the signed-in admin (work assigned to and reported by the people inside a wall, their teams, and who commented on the walled project's work items and when, never what they wrote) and does not store it.
 
 ## Who can see it
 

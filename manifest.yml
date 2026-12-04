@@ -40,7 +40,10 @@ modules:
         - "May I share this with / assign this to someone", or any question about one person: call
           wall-check-person and follow its advice word for word.
         - "Is anyone inside without a record", "did the wall drift": call wall-drift; name each
-          unrecorded person and say how they got in and who made the change.
+          unrecorded person and say how they got in and who made the change. Then report
+          graphWitnesses: name everyone in commentedWithoutCrossing (who commented on which work
+          items without a recorded crossing at the time, and whether they can still see the project),
+          or say the Teamwork Graph saw no such comments; repeat its note.
         - "Bring someone over the wall": call wall-request-crossing with the person, the reason and
           the end date. Say plainly that this only files a request: a Jira admin approves it on the
           wall's page in Wall, and the person then acknowledges their duties.
@@ -95,7 +98,7 @@ modules:
       name: Wall drift
       function: action-drift
       actionVerb: GET
-      description: Compares who can see a walled Jira project with the ledger, names who made each unrecorded change from Jira's audit log, and lists admins who could let themselves in.
+      description: Compares who can see a walled Jira project with the ledger, names who made each unrecorded change from Jira's audit log, lists admins who could let themselves in, and names who commented on walled work without a crossing (Teamwork Graph).
       inputs:
         projectKey:
           title: Project key

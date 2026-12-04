@@ -6,6 +6,7 @@ import {
   RecordType,
   appendRecord,
   buildCertificate,
+  commentWitnesses,
   crossingStatus,
   describeRoute,
   driftFlagInputs,
@@ -24,7 +25,7 @@ import {
   wallTiers,
 } from '../engine/index.js';
 import { readAuditChanges } from './audit.js';
-import { engagement } from './graph.js';
+import { engagement, projectComments } from './graph.js';
 import { acknowledgementStatement } from './statement.js';
 import { PERSONA_NAMES } from './lab.js';
 import { path } from './jira.js';
@@ -196,15 +197,38 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
 
   const REQUESTS = (wallId) => `requests:${wallId}`;
 
+  /** Graph witnesses for a wall: comments checked against the ledger, with names and whether each person can see the project now. */
+  async function witnessesFor(wall, read, canSee) {
+    const records = await store.readLedger(wall.wallId);
+    const app = await appAccountId();
+    const witnesses = commentWitnesses({ records, comments: read.comments, ignore: [app].filter(Boolean) });
+    const known = Object.fromEntries(canSee.map((p) => [p.accountId, p.displayName]));
+    const missing = witnesses.people.map((p) => p.accountId).filter((id) => !known[id]);
+    const looked = missing.length ? await names(missing) : {};
+    const canSeeNow = new Set(canSee.map((p) => p.accountId));
+    return {
+      ...witnesses.summary,
+      lookback: read.lookback,
+      itemsRead: read.itemsRead,
+      itemsSkipped: read.itemsSkipped,
+      people: witnesses.people.map((p) => ({ ...p, displayName: known[p.accountId] ?? looked[p.accountId] ?? p.accountId, canSeeNow: canSeeNow.has(p.accountId) })),
+    };
+  }
+
   return {
-    /** Engagement of the people inside the wall, observed in the Teamwork Graph as the signed-in admin. */
+    /**
+     * Engagement of the people inside the wall, observed in the Teamwork Graph as the signed-in admin,
+     * and the graph witnesses: comments on the project's work items checked against the ledger.
+     */
     async engagementFor(wallId, { request, cloudId, by }) {
       const wall = await loadWall(wallId);
       const { tiers } = await scan(wall.projectKey, by);
       if (!tiers.analysable) throw new WallError('not-analysable', tiers.reason);
       const people = tiers.canSee.filter((p) => p.accountType !== 'app').map((p) => ({ accountId: p.accountId, displayName: p.displayName }));
       const result = await engagement({ request, cloudId, projectId: wall.wallId, projectKey: wall.projectKey, people });
-      return { ...result, callerInside: people.some((p) => p.accountId === by) };
+      const { comments, commentLookback, commentItemsRead, commentItemsSkipped, ...rest } = result;
+      const read = { comments, lookback: commentLookback, itemsRead: commentItemsRead, itemsSkipped: commentItemsSkipped };
+      return { ...rest, callerInside: people.some((p) => p.accountId === by), witnesses: await witnessesFor(wall, read, people) };
     },
 
     /** The insider list (Annex I, Template 1 of Implementing Regulation (EU) 2026/1291) and the evidence file, as text. */
@@ -304,11 +328,33 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
     },
 
     /** Drift, for Rovo: unrecorded access with who caused it, overstays, openings, admins who could let themselves in. */
-    async driftSummary(projectKey, { by } = {}) {
+    async driftSummary(projectKey, { by, graph } = {}) {
       const wall = await wallFor(projectKey);
       const view = await this.wallView(wall.wallId, { by });
       if (!view.drift) return { projectKey: wall.projectKey, status: 'not-analysable', reason: view.tiers.reason };
       const who = await names(view.tiers.selfAdmit);
+      let graphWitnesses;
+      if (graph?.request) {
+        // Comments on walled work items, read from the Teamwork Graph as the person asking.
+        try {
+          const canSee = (view.tiers.canSee ?? []).filter((p) => p.accountType !== 'app');
+          const read = await projectComments({ request: graph.request, cloudId: graph.cloudId, projectId: wall.wallId, projectKey: wall.projectKey });
+          const w = await witnessesFor(wall, read, canSee);
+          graphWitnesses = {
+            commentsRead: w.comments,
+            itemsRead: w.itemsRead,
+            commentedWithoutCrossing: w.people
+              .filter((p) => p.status === 'unrecorded')
+              .map((p) => ({ name: p.displayName, accountId: p.accountId, items: p.items, comments: p.unrecorded, first: p.firstUnrecordedAt, canSeeNow: p.canSeeNow })),
+            note: canSee.some((p) => p.accountId === by)
+              ? 'Read from the Teamwork Graph as you: comments updated in the last year on the most recently updated work items.'
+              : 'You cannot see this project, and the Teamwork Graph only shows what you may see, so it showed no comments.',
+            ...(read.errors.length ? { errors: read.errors } : {}),
+          };
+        } catch (error) {
+          graphWitnesses = { error: error.message ?? 'The Teamwork Graph could not be read.' };
+        }
+      }
       return {
         projectKey: wall.projectKey,
         status: view.drift.status,
@@ -319,6 +365,7 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
         openings: view.tiers.openings.map((o) => o.label),
         adminsWhoCouldLetThemselvesIn: view.tiers.selfAdmit.map((id) => who[id] ?? id),
         ledgerVerified: view.verification.ok,
+        ...(graphWitnesses ? { graphWitnesses } : {}),
       };
     },
 

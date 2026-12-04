@@ -14,3 +14,4 @@ export * from './ledger.js';
 export * from './drift.js';
 export * from './export.js';
 export * from './lab.js';
+export * from './witness.js';

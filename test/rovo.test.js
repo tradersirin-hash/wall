@@ -65,6 +65,30 @@ test('drift summary for Rovo names admins who could let themselves in', async ()
   assert.equal(drift.status, 'intact');
   assert.deepEqual(drift.adminsWhoCouldLetThemselvesIn, ['Ada']);
   assert.equal(drift.ledgerVerified, true);
+  assert.equal(drift.graphWitnesses, undefined, 'no graph without a signed-in caller');
+});
+
+test('drift summary for Rovo adds who commented on walled work without a crossing', async () => {
+  const { service } = await setup();
+  const asked = [];
+  const request = async (query, variables, operationName) => {
+    asked.push(operationName);
+    if (operationName === 'wall_spaceItems') return { data: { jiraSpaceWorkItems: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'ari:item/1', key: 'FALCON-1' } }] } } };
+    if (operationName === 'wall_comments') {
+      const author = { __typename: 'AtlassianUser', id: 'ari:cloud:identity::user/u-kim', accountId: 'u-kim' };
+      return { data: { jiraWorkItemComments: { edges: [{ node: { __typename: 'JiraWorkItemComment', id: 'c1', createdAt: '2026-12-07T10:40:00Z', author } }] } } };
+    }
+    return { data: {} };
+  };
+  const drift = await service.driftSummary('FALCON', { by: 'u-eli', graph: { request, cloudId: 'cloud-1' } });
+  assert.deepEqual(asked, ['wall_spaceItems', 'wall_comments'], 'only the project-level reads, not every person');
+  assert.deepEqual(drift.graphWitnesses.commentedWithoutCrossing, [{ name: 'Kim', accountId: 'u-kim', items: ['FALCON-1'], comments: 1, first: '2026-12-07T10:40:00.000Z', canSeeNow: false }]);
+  assert.match(drift.graphWitnesses.note, /as you/);
+
+  const broken = await service.driftSummary('FALCON', { by: 'u-eli', graph: { request: async () => { throw new Error('graph down'); }, cloudId: 'cloud-1' } });
+  assert.equal(broken.status, 'intact', 'drift still answers when the graph does not');
+  assert.equal(broken.graphWitnesses.commentsRead, 0);
+  assert.deepEqual(broken.graphWitnesses.errors, ['graph down']);
 });
 
 test('a crossing request never grants by itself; an admin approves or declines it', async () => {
@@ -110,6 +134,34 @@ test('engagement is read for the people who can see the project', async () => {
   assert.equal(result.callerInside, true);
   assert.equal(result.checked, 6, 'the six people inside; apps are left out');
   assert.ok(asked.includes('wall_spaceTeams:ari:cloud:jira:cloud-1:project/10400'));
+  assert.deepEqual(result.witnesses.people, [], 'no comments seen, no witnesses');
+});
+
+test('graph witnesses: a commenter without a crossing is named, an insider is covered', async () => {
+  const { service } = await setup();
+  const user = (id) => ({ __typename: 'AtlassianUser', id: `ari:cloud:identity::user/${id}`, accountId: id });
+  const request = async (query, variables, operationName) => {
+    if (operationName === 'wall_spaceItems') return { data: { jiraSpaceWorkItems: { edges: [{ node: { __typename: 'JiraWorkItem', id: 'ari:item/1', key: 'FALCON-1' } }] } } };
+    if (operationName === 'wall_comments') {
+      return {
+        data: {
+          jiraWorkItemComments: {
+            edges: [
+              { node: { __typename: 'JiraWorkItemComment', id: 'c1', createdAt: '2026-12-07T10:30:00Z', author: user('u-eli') } },
+              { node: { __typename: 'JiraWorkItemComment', id: 'c2', createdAt: '2026-12-07T10:40:00Z', author: user('u-kim') } },
+              { node: { __typename: 'JiraWorkItemComment', id: 'c3', createdAt: '2026-12-07T10:50:00Z', author: user('u-wall') } },
+            ],
+          },
+        },
+      };
+    }
+    return { data: {} };
+  };
+  const result = await service.engagementFor('10400', { request, cloudId: 'cloud-1', by: 'u-eli' });
+  const w = result.witnesses;
+  assert.equal(w.unrecordedPeople, 1);
+  assert.deepEqual(w.people.map((p) => [p.displayName, p.status, p.canSeeNow]), [['Kim', 'unrecorded', false], ['Eli', 'recorded', true]]);
+  assert.ok(!('comments' in result), 'raw comments are not sent to the page');
 });
 
 test('deleting a wall also drops its pending requests', async () => {

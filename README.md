@@ -39,7 +39,10 @@ If Jira opens its onboarding page ("What kind of work do you do?") when you foll
 
 - **Rovo agent "Wall":** ask "Who has known about WALLAB since when, and why?", "Is anyone inside WALLAB without a recorded crossing?", "Can I share WALLAB work with Mitch Davis?" or "Bring Mitch Davis over the WALLAB wall until 30 January to review the model". Requests are only filed: a Jira admin approves them on the wall's page (**Bring someone over** tab), and the person then acknowledges in the work item panel.
 - **Reusable skill `wall-check`** ([skills/wall-check/SKILL.md](skills/wall-check/SKILL.md)): other Rovo agents call Wall before they share, assign or mention, and follow its verdict.
-- **MCP:** Wall's `rovo:mcp` module exposes `wall-who-knows`, `wall-check-person` and `wall-drift` through Atlassian's Rovo MCP server. Connect your own agent to that server, sign in to the site where Wall is installed, and load the same SKILL.md so the agent knows when to ask.
+- **MCP:** Wall's `rovo:mcp` module exposes `wall-who-knows`, `wall-check-person` and `wall-drift` as MCP tools, so agents outside Atlassian can ask Wall too.
+  1. Atlassian keeps app tools away from outside clients until an organization admin allows them: in [admin.atlassian.com](https://admin.atlassian.com), **Apps > Sites >** your site **> Connected apps > Wall**, open the app details and turn on its tools. Rovo has to be active on the site.
+  2. Add a remote (HTTP) MCP server to your client with the URL `https://mcp.atlassian.com/forge/2cd259ce-455b-4572-a4c7-2aad263b1402`, approve access in the browser and choose the site.
+  3. Give the agent [SKILL.md](skills/wall-check/SKILL.md) so it knows when to ask: before it shares, assigns or mentions anything in a walled project.
 
 Wall answers Jira admins only, in the app, in Rovo and over MCP.
 
@@ -47,7 +50,7 @@ Wall answers Jira admins only, in the app, in Rovo and over MCP.
 
 Working now: raising a wall, both tiers, the ledger with verification, drift with audit-log attribution, the hourly check (flags drift into the ledger, ends expired crossings), bringing people over the wall and ending crossings, recording a crossing after the fact, acknowledgement in the work item panel, Lab mode, the Rovo agent with its actions and skill, the MCP tools, and deleting a wall.
 
-Also on each wall: **Engagement**, read from the Teamwork Graph as you (work assigned to and reported by each insider in the project, and their teams, marked Observed), and **Export**, the insider list laid out after Annex I, Template 1 of Implementing Regulation (EU) 2026/1291 plus the evidence file, ready to copy into CSV files.
+Also on each wall: **Engagement**, read from the Teamwork Graph as you (work assigned to and reported by each insider in the project, and their teams, marked Observed; and **graph witnesses**: everyone who commented on the project's work items, checked against the ledger, so someone who was let in and out again between two checks still shows up), and **Export**, the insider list laid out after Annex I, Template 1 of Implementing Regulation (EU) 2026/1291 plus the evidence file, ready to copy into CSV files.
 
 ## Privacy and terms
 

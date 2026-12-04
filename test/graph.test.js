@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { engagement } from '../src/server/graph.js';
+import { engagement, itemComments } from '../src/server/graph.js';
 
-function fakeGraph({ fail = {} } = {}) {
+function fakeGraph({ fail = {}, comments = {} } = {}) {
   const calls = [];
   const items = {
     'u-bea': { assigned: ['FALCON-1', 'OPS-9'], reported: ['FALCON-2'] },
@@ -17,6 +17,11 @@ function fakeGraph({ fail = {} } = {}) {
     if (operationName === 'wall_reported') return { data: { atlassianUserReportedJiraWorkItems: { edges: edges(items[id]?.reported ?? []) } } };
     if (operationName === 'wall_userTeams') return { data: { atlassianUserInTeams: { edges: id === 'u-bea' ? [{ node: { displayName: 'Deal team' } }] : [] } } };
     if (operationName === 'wall_spaceItems') return { data: { jiraSpaceWorkItems: { edges: edges(['FALCON-1', 'FALCON-2']) } } };
+    if (operationName === 'wall_comments') {
+      assert.equal(variables.since, 'P365D');
+      const nodes = (comments[variables.id] ?? []).map(([cid, author, createdAt]) => ({ __typename: 'JiraWorkItemComment', id: cid, createdAt, author }));
+      return { data: { jiraWorkItemComments: { edges: nodes.map((node) => ({ node })) } } };
+    }
     if (operationName === 'wall_spaceTeams') {
       assert.equal(variables.spaceAri, 'ari:cloud:jira:cloud-1:project/10400');
       return { data: { atlassianTeamsBySpace: { edges: [{ node: { displayName: 'Deal team' } }] } } };
@@ -68,4 +73,33 @@ test('an account the graph refuses is marked not visible, with the full reason',
   assert.ok(result.people.every((p) => p.visible === false));
   assert.deepEqual(result.projectItems, ['FALCON-1', 'FALCON-2'], 'project-level evidence still shows');
   assert.deepEqual(result.errors, [refusal], 'the whole message, not cut short');
+});
+
+test('comments on the work items of the project are read, with the author from either field', async () => {
+  const graph = fakeGraph({
+    comments: {
+      'FALCON-1': [['c1', { __typename: 'AtlassianUser', id: 'ari:cloud:identity::user/u-bea', accountId: 'u-bea' }, '2026-12-01T10:00:00Z']],
+      'FALCON-2': [
+        ['c2', { __typename: 'AtlassianUser', id: 'ari:cloud:identity::user/u-kim' }, '2026-12-02T10:00:00Z'],
+        ['c3', null, '2026-12-02T11:00:00Z'],
+      ],
+    },
+  });
+  const result = await engagement({ request: graph.request, cloudId: 'cloud-1', projectId: '10400', projectKey: 'FALCON', people });
+  assert.deepEqual(
+    result.comments.map((c) => [c.itemKey, c.accountId]),
+    [['FALCON-1', 'u-bea'], ['FALCON-2', 'u-kim']],
+    'a comment without an author is left out',
+  );
+  assert.equal(result.commentItemsRead, 2);
+  assert.equal(result.commentLookback, 'P365D');
+  assert.deepEqual(result.errors, []);
+});
+
+test('comment reading stops at the item limit and reports refusals', async () => {
+  const items = Array.from({ length: 6 }, (_, i) => ({ id: `ari:item/${i}`, key: `FALCON-${i}` }));
+  const request = async (query, variables) => (variables.id === 'ari:item/2' ? { errors: [{ message: 'refused' }] } : { data: { jiraWorkItemComments: { edges: [] } } });
+  const out = await itemComments({ request, items });
+  assert.equal(out.read, 6);
+  assert.deepEqual(out.errors, ['refused']);
 });

@@ -412,6 +412,48 @@ function EndCrossing({ crossing, onAsk }) {
   return <Button spacing="compact" onClick={() => onAsk(crossing)}>End</Button>;
 }
 
+const WITNESS_LABEL = {
+  recorded: ['success', 'Covered by a crossing'],
+  unrecorded: ['removed', 'No recorded crossing'],
+  'before-wall': ['default', 'Before the wall'],
+};
+
+function Witnesses({ data, projectKey }) {
+  if (!data) return null;
+  const rows = data.people.map((p) => {
+    const [appearance, label] = WITNESS_LABEL[p.status] ?? WITNESS_LABEL.recorded;
+    return [
+      <Text>{p.displayName}</Text>,
+      <Text>{p.items.join(', ')}</Text>,
+      <Text>{p.status === 'unrecorded' ? `${p.unrecorded} of ${p.count}, first ${fmt(p.firstUnrecordedAt)}` : String(p.count)}</Text>,
+      <Lozenge appearance={appearance}>{label}</Lozenge>,
+      <Text>{p.canSeeNow ? 'Yes' : 'No'}</Text>,
+    ];
+  });
+  const t = table(['Person', 'Commented on', 'Comments', 'At the time', 'Can see now'], rows);
+  return (
+    <Stack space="space.100">
+      <Heading as="h4" size="xsmall">Graph witnesses</Heading>
+      <Text>
+        Whoever commented on walled work had the inside information at that moment, so a recorded crossing should cover every comment. Wall reads the comments the graph has seen on the {n(data.itemsRead, 'most recently updated work item')} in {projectKey} (comments updated in the last year) and checks each one against the ledger. This also catches someone who was let in and out again between two checks: the comment stays behind.
+        {data.itemsSkipped ? ` ${n(data.itemsSkipped, 'older work item')} not read.` : ''}
+      </Text>
+      {data.unrecordedPeople ? (
+        <SectionMessage appearance="warning" title={`${n(data.unrecordedPeople, 'person', 'people')} commented without a recorded crossing`}>
+          <Text>
+            No crossing in the ledger covered {n(data.unrecordedComments, 'comment')} on walled work. If the person can still see the project, the Drift tab shows how they got in and lets another admin record it; if not, the comment is the evidence that they were inside.
+          </Text>
+        </SectionMessage>
+      ) : null}
+      {data.people.length ? (
+        <DynamicTable head={t.head} rows={t.rows} />
+      ) : (
+        <Text>The graph has not seen comments on {projectKey}'s work items{data.itemsRead ? '' : ' (it has not seen the work items yet)'}.</Text>
+      )}
+    </Stack>
+  );
+}
+
 function Engagement({ view }) {
   const [data, setData] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -466,6 +508,7 @@ function Engagement({ view }) {
             {data.notVisible ? ` ${n(data.notVisible, 'account')} could not be read from the graph (sample accounts on demo sites often cannot).` : ''}
           </Text>
           <DynamicTable head={t.head} rows={t.rows} />
+          {data.callerInside ? <Witnesses data={data.witnesses} projectKey={view.wall.projectKey} /> : null}
           {data.errors.length ? <Text>The graph refused some queries: {data.errors.join(' | ')}</Text> : null}
         </Stack>
       ) : null}
