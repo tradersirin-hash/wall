@@ -164,6 +164,29 @@ test('graph witnesses: a commenter without a crossing is named, an insider is co
   assert.ok(!('comments' in result), 'raw comments are not sent to the page');
 });
 
+test('graph witnesses read the work items Jira lists, even when the graph lists none', async () => {
+  const { service, routes } = await setup();
+  routes['POST /rest/api/3/search/jql'] = { issues: [{ id: '20001', key: 'FALCON-7' }, { id: '20002', key: 'FALCON-8' }], isLast: false };
+  const read = [];
+  const request = async (query, variables, operationName) => {
+    if (operationName === 'wall_spaceItems') return { data: { jiraSpaceWorkItems: { edges: [] } } };
+    if (operationName === 'wall_comments') {
+      read.push(variables.id);
+      if (variables.id !== 'ari:cloud:jira:cloud-1:issue/20002') return { data: { jiraWorkItemComments: { edges: [] } } };
+      const author = { __typename: 'AtlassianUser', id: 'ari:cloud:identity::user/u-kim', accountId: 'u-kim' };
+      return { data: { jiraWorkItemComments: { edges: [{ node: { __typename: 'JiraWorkItemComment', id: 'c9', createdAt: '2026-12-07T10:45:00Z', author } }] } } };
+    }
+    return { data: {} };
+  };
+  const result = await service.engagementFor('10400', { request, cloudId: 'cloud-1', by: 'u-eli' });
+  assert.deepEqual(read, ['ari:cloud:jira:cloud-1:issue/20001', 'ari:cloud:jira:cloud-1:issue/20002']);
+  assert.deepEqual(result.witnesses.people.map((p) => [p.displayName, p.items]), [['Kim', ['FALCON-8']]]);
+  assert.equal(result.witnesses.olderItemsNotRead, true);
+
+  const drift = await service.driftSummary('FALCON', { by: 'u-eli', graph: { request, cloudId: 'cloud-1' } });
+  assert.deepEqual(drift.graphWitnesses.commentedWithoutCrossing.map((p) => p.items), [['FALCON-8']]);
+});
+
 test('deleting a wall also drops its pending requests', async () => {
   const { service } = await setup();
   await service.requestCrossing('FALCON', { person: 'Kim', reason: 'Needs the model.', by: 'u-bea' });

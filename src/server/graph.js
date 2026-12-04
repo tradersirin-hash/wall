@@ -104,11 +104,12 @@ const walledItems = (nodes, projectKey) => nodes.filter((n) => n?.id && typeof n
 
 /**
  * Comments on the most recently updated work items of a project (the graph witnesses), without the per-person reads.
- * @param {{ request: Function, cloudId: string, projectId: string, projectKey: string, itemLimit?: number }} input
+ * @param {{ request: Function, cloudId: string, projectId: string, projectKey: string, items?: { id: string, key: string }[],
+ *           itemLimit?: number }} input  items: work items to read (graph ids); without them, the graph's own list of the project's items
  */
-export async function projectComments({ request, cloudId, projectId, projectKey, itemLimit = 20 }) {
-  const spaceItems = await run(request, 'spaceItems', { spaceAri: `ari:cloud:jira:${cloudId}:project/${projectId}` });
-  const items = walledItems(spaceItems.nodes, projectKey);
+export async function projectComments({ request, cloudId, projectId, projectKey, items: given, itemLimit = 20 }) {
+  const spaceItems = given?.length ? { nodes: [], error: null } : await run(request, 'spaceItems', { spaceAri: `ari:cloud:jira:${cloudId}:project/${projectId}` });
+  const items = given?.length ? given : walledItems(spaceItems.nodes, projectKey);
   const witnessed = await itemComments({ request, items: items.slice(0, itemLimit) });
   return {
     comments: witnessed.comments,
@@ -122,9 +123,11 @@ export async function projectComments({ request, cloudId, projectId, projectKey,
 /**
  * Engagement of the people inside a wall, observed in the Teamwork Graph.
  * @param {{ request: Function, cloudId: string, projectId: string, projectKey: string,
- *           people: { accountId: string, displayName?: string }[], limit?: number, itemLimit?: number }} input
+ *           people: { accountId: string, displayName?: string }[], limit?: number, itemLimit?: number,
+ *           commentItems?: { id: string, key: string }[] }} input
+ *   commentItems: the work items whose comments are read (graph ids, from Jira's search); without them, the graph's list
  */
-export async function engagement({ request, cloudId, projectId, projectKey, people, limit = 12, itemLimit = 20 }) {
+export async function engagement({ request, cloudId, projectId, projectKey, people, limit = 12, itemLimit = 20, commentItems }) {
   const inProject = (nodes) => nodes.filter((n) => typeof n.key === 'string' && n.key.startsWith(`${projectKey}-`)).map((n) => n.key).sort();
   const chosen = people.slice(0, limit);
   const rows = [];
@@ -151,8 +154,9 @@ export async function engagement({ request, cloudId, projectId, projectKey, peop
   }
   const spaceAri = `ari:cloud:jira:${cloudId}:project/${projectId}`;
   const [spaceTeams, spaceItems] = await Promise.all([run(request, 'spaceTeams', { spaceAri }), run(request, 'spaceItems', { spaceAri })]);
-  // The most recently updated work items of the project; their comments are the graph witnesses.
-  const items = walledItems(spaceItems.nodes, projectKey);
+  // The most recently updated work items of the project; their comments are the graph witnesses. The graph can be
+  // slow to list a project's items even when it already holds their comments, so Jira's own search comes first.
+  const items = commentItems?.length ? commentItems : walledItems(spaceItems.nodes, projectKey);
   const witnessed = await itemComments({ request, items: items.slice(0, itemLimit) });
   return {
     evidence: 'observed',

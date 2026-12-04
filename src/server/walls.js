@@ -197,6 +197,22 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
 
   const REQUESTS = (wallId) => `requests:${wallId}`;
 
+  /**
+   * The project's most recently updated work items as graph ids, from Jira's search as the app. The graph can be
+   * slow to list a project's items even when it already holds their comments.
+   */
+  async function recentItems(wall, cloudId, limit = 20) {
+    try {
+      const page = await jira.post('/rest/api/3/search/jql', { jql: `project = ${wall.wallId} ORDER BY updated DESC`, maxResults: limit, fields: ['updated'] });
+      return {
+        items: (page?.issues ?? []).filter((i) => i?.id && i?.key).map((i) => ({ id: `ari:cloud:jira:${cloudId}:issue/${i.id}`, key: i.key })),
+        more: page?.isLast === false,
+      };
+    } catch {
+      return { items: [], more: false };
+    }
+  }
+
   /** Graph witnesses for a wall: comments checked against the ledger, with names and whether each person can see the project now. */
   async function witnessesFor(wall, read, canSee) {
     const records = await store.readLedger(wall.wallId);
@@ -210,7 +226,7 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
       ...witnesses.summary,
       lookback: read.lookback,
       itemsRead: read.itemsRead,
-      itemsSkipped: read.itemsSkipped,
+      olderItemsNotRead: Boolean(read.itemsSkipped || read.more),
       people: witnesses.people.map((p) => ({ ...p, displayName: known[p.accountId] ?? looked[p.accountId] ?? p.accountId, canSeeNow: canSeeNow.has(p.accountId) })),
     };
   }
@@ -225,9 +241,10 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
       const { tiers } = await scan(wall.projectKey, by);
       if (!tiers.analysable) throw new WallError('not-analysable', tiers.reason);
       const people = tiers.canSee.filter((p) => p.accountType !== 'app').map((p) => ({ accountId: p.accountId, displayName: p.displayName }));
-      const result = await engagement({ request, cloudId, projectId: wall.wallId, projectKey: wall.projectKey, people });
+      const recent = await recentItems(wall, cloudId);
+      const result = await engagement({ request, cloudId, projectId: wall.wallId, projectKey: wall.projectKey, people, commentItems: recent.items });
       const { comments, commentLookback, commentItemsRead, commentItemsSkipped, ...rest } = result;
-      const read = { comments, lookback: commentLookback, itemsRead: commentItemsRead, itemsSkipped: commentItemsSkipped };
+      const read = { comments, lookback: commentLookback, itemsRead: commentItemsRead, itemsSkipped: commentItemsSkipped, more: recent.more };
       return { ...rest, callerInside: people.some((p) => p.accountId === by), witnesses: await witnessesFor(wall, read, people) };
     },
 
@@ -338,7 +355,8 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
         // Comments on walled work items, read from the Teamwork Graph as the person asking.
         try {
           const canSee = (view.tiers.canSee ?? []).filter((p) => p.accountType !== 'app');
-          const read = await projectComments({ request: graph.request, cloudId: graph.cloudId, projectId: wall.wallId, projectKey: wall.projectKey });
+          const recent = await recentItems(wall, graph.cloudId);
+          const read = { ...(await projectComments({ request: graph.request, cloudId: graph.cloudId, projectId: wall.wallId, projectKey: wall.projectKey, items: recent.items })), more: recent.more };
           const w = await witnessesFor(wall, read, canSee);
           graphWitnesses = {
             commentsRead: w.comments,

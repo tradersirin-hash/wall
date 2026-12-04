@@ -436,7 +436,7 @@ function Witnesses({ data, projectKey }) {
       <Heading as="h4" size="xsmall">Graph witnesses</Heading>
       <Text>
         Whoever commented on walled work had the inside information at that moment, so a recorded crossing should cover every comment. Wall reads the comments the graph has seen on the {n(data.itemsRead, 'most recently updated work item')} in {projectKey} (comments updated in the last year) and checks each one against the ledger. This also catches someone who was let in and out again between two checks: the comment stays behind.
-        {data.itemsSkipped ? ` ${n(data.itemsSkipped, 'older work item')} not read.` : ''}
+        {data.olderItemsNotRead ? ' Older work items were not read.' : ''}
       </Text>
       {data.unrecordedPeople ? (
         <SectionMessage appearance="warning" title={`${n(data.unrecordedPeople, 'person', 'people')} commented without a recorded crossing`}>
