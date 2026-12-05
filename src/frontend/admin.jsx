@@ -233,7 +233,7 @@ function BringOverForm({ view, onGranted }) {
     setError(null);
     try {
       const result = await call('grantCrossing', { wallId: view.wall.wallId, accountId: person.id, reason: values.reason, fn: values.fn, expiresAt: expiry || undefined });
-      onGranted(`${person.name} was added to role "${result.role.roleName}" and the crossing is recorded. They acknowledge in the Wall panel on any ${view.wall.projectKey} work item.`);
+      onGranted(`${result.name ?? person.name} was added to role "${result.role.roleName}" and the crossing is recorded. They acknowledge in the Wall panel on any ${view.wall.projectKey} work item.`);
     } catch (e) {
       setError(e.message);
       setBusy(false);

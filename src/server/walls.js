@@ -178,8 +178,15 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
     return out;
   }
 
-  /** A person from an account id or a name; a name must match exactly one person. */
-  async function resolvePerson(text) {
+  /** Everyone the ledger names by account id: crossings and flagged access. */
+  const ledgerAccounts = (records) => [...new Set(records.map((r) => r?.data?.accountId).filter(Boolean))];
+
+  /**
+   * A person from an account id or a name; a name must match exactly one person. Jira's user search can take a while
+   * to show a new name, so a name it does not match exactly is also compared with the current names of `known`
+   * accounts (people in the ledger or with access).
+   */
+  async function resolvePerson(text, known = []) {
     const value = String(text ?? '').trim();
     if (!value) throw new WallError('no-person', 'Name the person (a name or an Atlassian account id).');
     if (value.includes(':') || /^[0-9a-f]{24}$/i.test(value)) return { accountId: value };
@@ -187,11 +194,17 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
       const user = await jira.get(path`/rest/api/3/user?accountId=${value}`).catch(() => null);
       if (user?.accountId) return { accountId: user.accountId, displayName: user.displayName };
     }
+    const same = (name) => String(name ?? '').toLowerCase() === value.toLowerCase();
     const found = ((await jira.get(path`/rest/api/3/user/search?query=${value}&maxResults=${10}`)) ?? []).filter((u) => u.accountType === 'atlassian' && u.active !== false);
-    const exact = found.filter((u) => (u.displayName ?? '').toLowerCase() === value.toLowerCase());
+    const exact = found.filter((u) => same(u.displayName));
+    if (!exact.length && known.length) {
+      const current = await names(known);
+      const ids = [...new Set(known)].filter((id) => same(current[id]));
+      if (ids.length === 1) return { accountId: ids[0], displayName: current[ids[0]] };
+    }
     const matches = exact.length ? exact : found;
     if (matches.length === 1) return { accountId: matches[0].accountId, displayName: matches[0].displayName };
-    if (!matches.length) throw new WallError('no-person', `Nobody called "${value}" was found.`);
+    if (!matches.length) throw new WallError('no-person', `Nobody called "${value}" was found. Jira's user search can take a while to show a changed name; the account id works at once.`);
     throw new WallError('ambiguous-person', `"${value}" matches ${matches.length} people: ${matches.slice(0, 5).map((u) => u.displayName).join(', ')}. Use the full name or the account id.`);
   }
 
@@ -316,10 +329,11 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
     /** May this person see the walled project, and is that recorded? For agents, before sharing or assigning. */
     async checkPerson(projectKey, { person }) {
       const wall = await wallFor(projectKey);
-      const who = await resolvePerson(person);
+      const records = await store.readLedger(wall.wallId);
       const { snapshot, tiers } = await scan(wall.projectKey, null);
+      const who = await resolvePerson(person, [...ledgerAccounts(records), ...(tiers.canSee ?? []).map((p) => p.accountId)]);
       const sees = tiers.canSee?.find((p) => p.accountId === who.accountId) ?? null;
-      const crossing = ledgerState(await store.readLedger(wall.wallId)).openByAccount.get(who.accountId) ?? null;
+      const crossing = ledgerState(records).openByAccount.get(who.accountId) ?? null;
       const name = who.displayName ?? snapshot.users.find((u) => u.accountId === who.accountId)?.displayName ?? who.accountId;
       const status = crossing ? crossingStatus(crossing, now()) : null;
       let verdict;
@@ -391,11 +405,12 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
     async requestCrossing(projectKey, { person, reason, fn, until, by }) {
       if (!by) throw new WallError('no-user', 'A request is filed by a signed-in person.');
       const wall = await wallFor(projectKey);
-      const who = await resolvePerson(person);
+      const records = await store.readLedger(wall.wallId);
+      const who = await resolvePerson(person, ledgerAccounts(records));
       const text = String(reason ?? '').trim();
       if (text.length < 3) throw new WallError('no-reason', 'Give a reason of at least three characters.');
       const expiresAt = expiryTime(until);
-      if (ledgerState(await store.readLedger(wall.wallId)).openByAccount.has(who.accountId)) {
+      if (ledgerState(records).openByAccount.has(who.accountId)) {
         throw new WallError('already-open', 'This person already has an open crossing.');
       }
       const all = (await store.getSettings(REQUESTS(wall.wallId))).items ?? [];
@@ -565,7 +580,9 @@ export function createWallService({ jira, store, now, appAccountId = async () =>
       const added = await addToRole(wall.projectKey, role.roleId, accountId);
       try {
         const record = await append(records, input);
-        return { crossingId: record.data.crossingId, role, addedToRole: added };
+        // The person's current name: the user picker can show an older one while Jira's user search catches up.
+        const name = (await names([accountId]))[accountId] ?? null;
+        return { crossingId: record.data.crossingId, role, addedToRole: added, name };
       } catch (error) {
         if (added) await removeFromRole(wall.projectKey, role.roleId, accountId).catch(() => {});
         throw error;

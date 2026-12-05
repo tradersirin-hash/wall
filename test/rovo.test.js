@@ -59,6 +59,21 @@ test('check a person before sharing: outside, pending, recorded', async () => {
   await rejectsWith(service.checkPerson('FALCON', { person: 'Nobody' }), 'no-person');
 });
 
+test('a renamed person is found by the new name before Jira user search catches up', async () => {
+  const { service, routes } = await setup();
+  const granted = await service.grantCrossing('10400', { accountId: 'u-kim', reason: 'Reviews the tax structure.', by: 'u-eli' });
+  assert.equal(granted.name, 'Kim', 'the grant answers with the current name');
+  // Kim is now "Kim Lee"; the search index still has the old name.
+  const bulk = routes['GET /rest/api/3/user/bulk?*'];
+  routes['GET /rest/api/3/user/bulk?*'] = (key) => ({ values: bulk(key).values.map((u) => (u.accountId === 'u-kim' ? { ...u, displayName: 'Kim Lee' } : u)) });
+  routes['GET /rest/api/3/user/search?query=Kim%20Lee&maxResults=10'] = [];
+  routes['GET /rest/api/3/user/search?query=kim%20lee&maxResults=10'] = [];
+  const check = await service.checkPerson('FALCON', { person: 'kim lee' });
+  assert.deepEqual({ accountId: check.person.accountId, name: check.person.name, verdict: check.verdict }, { accountId: 'u-kim', name: 'Kim Lee', verdict: 'inside-pending' });
+  await rejectsWith(service.requestCrossing('FALCON', { person: 'Kim Lee', reason: 'Second look at the terms.', by: 'u-eli' }), 'already-open');
+  await assert.rejects(service.checkPerson('FALCON', { person: 'Nobody' }), /account id works at once/);
+});
+
 test('drift summary for Rovo names admins who could let themselves in', async () => {
   const { service } = await setup();
   const drift = await service.driftSummary('FALCON', { by: 'u-eli' });
