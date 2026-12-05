@@ -99,11 +99,11 @@ function WallList({ walls, onOpen }) {
     return <EmptyState header="No walls yet" description="Raise a wall over a confidential project to see who can see it, who can change that, and every crossing." />;
   }
   const { head, rows } = table(
-    ['Project', 'Inside information', 'Can see', 'Last check', ''],
+    ['Project', 'Inside information', 'People who can see', 'Last check', ''],
     walls.map((w) => [
       <Strong>{w.projectKey}</Strong>,
       <Text>{w.subject}</Text>,
-      <Text>{w.lastScan?.summary?.counts?.canSee ?? '-'}</Text>,
+      <Text>{w.lastScan?.summary?.counts?.canSee == null ? '-' : w.lastScan.summary.counts.canSee - (w.lastScan.summary.counts.canSeeApps ?? 0)}</Text>,
       <Inline space="space.050">
         <Text>{fmt(w.lastScan?.takenAt)}</Text>
         {w.lastScan?.summary?.drift ? (
